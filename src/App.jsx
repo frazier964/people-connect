@@ -1,0 +1,551 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import {
+  ArrowDownUp, ArrowRight, Bell, BriefcaseBusiness, CalendarDays, Check, ChevronDown, ChevronRight,
+  Clock3, Compass, Filter, Globe2, Leaf, LoaderCircle, LogOut, MapPin, Phone, Plus, Search,
+  ShieldCheck, Sparkles, UsersRound, X,
+} from 'lucide-react'
+import { useAuth } from './context/auth'
+import {
+  fetchPublicProfiles, markNotificationsRead, sendConnectionRequest,
+  subscribeToConnections, subscribeToNotifications, subscribeToRequests,
+} from './lib/connections'
+import AccountDashboard from './components/AccountDashboard'
+import AuthPage from './components/AuthPage'
+import ProfileCard from './components/ProfileCard'
+import './App.css'
+
+const EMPTY_ACCOUNT_STATE = {
+  uid: null,
+  requests: { incoming: [], outgoing: [] },
+  connections: [],
+  notifications: [],
+}
+const JOIN_WINDOWS_DAYS = {
+  recent: 2,
+  week: 7,
+  month: 30,
+  threeMonths: 90,
+  sixMonths: 180,
+  year: 365,
+  fiveYears: 1825,
+}
+
+function profileLoadErrorMessage(error) {
+  if (error.code === 'permission-denied') {
+    return 'Firestore rules denied public profile reads. Deploy the provided firestore.rules file.'
+  }
+  if (error.message?.includes('Firestore did not respond')) return error.message
+  return 'We couldn’t load the community right now. Please try again.'
+}
+
+function Toast({ toast, dismiss }) {
+  if (!toast) return null
+  return (
+    <div className={`toast ${toast.type === 'error' ? 'toast-error' : ''}`} role="status">
+      {toast.type === 'error' ? <X size={16} /> : <Check size={16} />}
+      <span>{toast.message}</span>
+      <button aria-label="Dismiss notification" onClick={dismiss} type="button"><X size={15} /></button>
+    </div>
+  )
+}
+
+function Avatar({ profile, size = '' }) {
+  const initials = profile?.fullName?.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'PC'
+  return (
+    <span className={`avatar ${size}`}>
+      {profile?.avatarUrl ? <img alt="" src={profile.avatarUrl} /> : <span>{initials}</span>}
+    </span>
+  )
+}
+
+function Header({ onAuthOpen, onNotificationsOpen, onSearchFocus, onSearchChange, searchValue, notify, unreadCount }) {
+  const { user, profile, logout } = useAuth()
+  const navigate = useNavigate()
+  const searchInput = useRef(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+
+  useEffect(() => {
+    function handleSearchShortcut(event) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        searchInput.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', handleSearchShortcut)
+    return () => window.removeEventListener('keydown', handleSearchShortcut)
+  }, [])
+
+  async function handleLogout() {
+    try {
+      await logout()
+      notify('You have been signed out.')
+      navigate('/')
+      setMenuOpen(false)
+    } catch (error) {
+      notify(error.message || 'Unable to sign out.', 'error')
+    }
+  }
+
+  return (
+    <header className="topbar">
+      <div className="topbar-inner">
+        <Link aria-label="People Connect home" className="brand" to="/">
+          <span className="brand-mark"><Leaf size={18} strokeWidth={2.2} /></span>
+          <span>people<span className="brand-accent">connect</span></span>
+        </Link>
+        <label className="topbar-search">
+          <Search size={16} />
+          <input
+            aria-label="Search people"
+            onChange={(event) => onSearchChange(event.target.value)}
+            onFocus={onSearchFocus}
+            placeholder="Search people and interests"
+            ref={searchInput}
+            value={searchValue}
+          />
+          {searchValue && <button aria-label="Clear search" onClick={() => onSearchChange('')} type="button"><X size={14} /></button>}
+          <kbd>Ctrl K</kbd>
+        </label>
+        <nav className="topbar-actions" aria-label="Main navigation">
+          <Link className="nav-explore" to="/"><Compass size={18} /><span>Explore</span></Link>
+          {user ? (
+            <>
+              <button className="icon-button notification-button" onClick={onNotificationsOpen} type="button" aria-label={`${unreadCount} unread notifications`}>
+                <Bell size={18} />
+                {unreadCount > 0 && <span className="notification-dot">{unreadCount}</span>}
+              </button>
+              <button className="account-menu-trigger" onClick={() => setMenuOpen(!menuOpen)} type="button" aria-expanded={menuOpen}>
+                <Avatar profile={profile || user} />
+                <ChevronDown size={15} />
+              </button>
+              {menuOpen && (
+                <div className="account-menu">
+                  <div className="account-menu-person"><Avatar profile={profile || user} /><span><b>{profile?.fullName || user.displayName || 'Your account'}</b><small>@{profile?.username || 'member'}</small></span></div>
+                  <Link onClick={() => setMenuOpen(false)} to="/account"><UsersRound size={16} /> Your dashboard</Link>
+                  <button onClick={handleLogout} type="button"><LogOut size={16} /> Sign out</button>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <button className="button header-signin" onClick={() => onAuthOpen('login')} type="button">Sign in</button>
+              <button className="button button-primary header-signup" onClick={() => onAuthOpen('register')} type="button">Join</button>
+            </>
+          )}
+        </nav>
+      </div>
+    </header>
+  )
+}
+
+function Sidebar({ profile, user, onAuthOpen }) {
+  const navigate = useNavigate()
+  const completeCount = profile
+    ? ['fullName', 'username', 'bio', 'location', 'interests', 'availability'].filter((key) => {
+        const value = profile[key]
+        return Array.isArray(value) ? value.length > 0 : Boolean(value)
+      }).length
+    : 0
+  return (
+    <aside className="left-sidebar">
+      {user ? (
+        <section className="sidebar-card mini-profile">
+          <div className="mini-cover" />
+          <Avatar profile={profile || user} size="avatar-medium" />
+          <h3>{profile?.fullName || user.displayName || 'Welcome'}</h3>
+          <p>@{profile?.username || 'your-username'}</p>
+          <div className="mini-divider" />
+          <div className="mini-stat"><span>Profile completion</span><strong>{Math.round((completeCount / 6) * 100)}%</strong></div>
+          <div className="progress-track"><span style={{ width: `${(completeCount / 6) * 100}%` }} /></div>
+          <button className="sidebar-link" onClick={() => navigate('/account?tab=profile')} type="button">Complete your profile <ChevronRight size={15} /></button>
+          <div className="visibility-line"><i className={profile?.isPublic ? 'visibility-on' : ''} />{profile?.isPublic ? 'Visible to everyone' : 'Profile hidden'}</div>
+        </section>
+      ) : (
+        <section className="sidebar-card join-card">
+          <div className="join-icon"><Sparkles size={18} /></div>
+          <p className="eyebrow">YOUR PEOPLE ARE HERE</p>
+          <h3>Good things happen when we connect.</h3>
+          <p>Make a profile and find your corner of the community.</p>
+          <button className="button button-primary full-button" onClick={() => onAuthOpen('register')} type="button">Join the community <ArrowRight size={15} /></button>
+        </section>
+      )}
+      <section className="sidebar-nav">
+        <p className="sidebar-section-label">YOUR SPACE</p>
+        <button className="sidebar-nav-item active" onClick={() => navigate('/')} type="button"><Compass size={17} /> Discover people</button>
+        {user ? (
+          <>
+            <button className="sidebar-nav-item" onClick={() => navigate('/account?tab=connections')} type="button"><UsersRound size={17} /> My connections</button>
+            <button className="sidebar-nav-item" onClick={() => navigate('/account?tab=requests')} type="button"><Bell size={17} /> Requests</button>
+            <button className="sidebar-nav-item" onClick={() => navigate('/account?tab=profile')} type="button"><BriefcaseBusiness size={17} /> My profile</button>
+          </>
+        ) : (
+          <button className="sidebar-nav-item" onClick={() => onAuthOpen('login')} type="button"><UsersRound size={17} /> My connections</button>
+        )}
+      </section>
+      <div className="sidebar-footer"><ShieldCheck size={15} /><span>Your privacy comes first.</span></div>
+    </aside>
+  )
+}
+
+function ProfileDetail({ profile, onClose, onConnect, status }) {
+  if (!profile) return null
+  const initials = profile.fullName?.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?'
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-name">
+        <button className="icon-button modal-close" onClick={onClose} type="button" aria-label="Close profile"><X size={19} /></button>
+        <div className="detail-cover" />
+        <div className="detail-body">
+          <div className="avatar avatar-detail">{profile.avatarUrl ? <img alt="" src={profile.avatarUrl} /> : <span>{initials}</span>}</div>
+          <h2 id="detail-name">{profile.fullName}</h2><p className="username">@{profile.username}</p>
+          {profile.bio && <p className="detail-bio">{profile.bio}</p>}
+          <div className="detail-facts">
+            {profile.location && <span><MapPin size={16} />{profile.location}</span>}
+            {profile.phone && <a href={`tel:${profile.phone}`}><span><Phone size={16} />{profile.phone}</span></a>}
+            {profile.availability && <span><Clock3 size={16} />{profile.availability}{profile.preferredTime ? ` · ${profile.preferredTime}` : ''}</span>}
+          </div>
+          {!!profile.interests?.length && <div className="interest-list detail-interests">{profile.interests.map((interest) => <span className="interest-chip" key={interest}>{interest}</span>)}</div>}
+          <button className="button button-primary detail-connect" disabled={status === 'pending' || status === 'connected'} onClick={() => onConnect(profile)} type="button">
+            {status === 'connected' ? 'You’re connected' : status === 'pending' ? 'Request sent' : status === 'received' ? 'View connection request' : <><UsersRound size={16} /> Send a connection request</>}
+          </button>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function Discover({ configured, user, requests, connections, onAuthOpen, notify, search, onSearchChange }) {
+  const navigate = useNavigate()
+  const [profiles, setProfiles] = useState([])
+  const [cursor, setCursor] = useState(null)
+  const [hasMore, setHasMore] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [location, setLocation] = useState('')
+  const [interest, setInterest] = useState('')
+  const [availabilityOnly, setAvailabilityOnly] = useState(false)
+  const [joinedWithin, setJoinedWithin] = useState('all')
+  const [now] = useState(() => Date.now())
+  const [selectedProfile, setSelectedProfile] = useState(null)
+  const loadFirstPage = useCallback(async () => {
+    setLoading(true)
+    setLoadError('')
+    try {
+      const page = await fetchPublicProfiles()
+      setProfiles(page.profiles)
+      setCursor(page.cursor)
+      setHasMore(page.hasMore)
+    } catch (error) {
+      console.error('Unable to fetch public profiles.', error)
+      setLoadError(profileLoadErrorMessage(error))
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!configured) return undefined
+    let active = true
+    fetchPublicProfiles()
+      .then((page) => {
+        if (!active) return
+        setProfiles(page.profiles)
+        setCursor(page.cursor)
+        setHasMore(page.hasMore)
+      })
+      .catch((error) => {
+        console.error('Unable to fetch public profiles.', error)
+        if (active) setLoadError(profileLoadErrorMessage(error))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [configured])
+
+  const filteredProfiles = useMemo(() => {
+    const term = search.trim().toLowerCase()
+    const place = location.trim().toLowerCase()
+    const topic = interest.trim().toLowerCase()
+    return profiles.filter((person) => {
+      if (user?.uid === person.uid) return false
+      const searchable = `${person.fullName || ''} ${person.username || ''} ${person.bio || ''} ${(person.interests || []).join(' ')}`.toLowerCase()
+      if (term && !searchable.includes(term)) return false
+      if (place && !(person.location || '').toLowerCase().includes(place)) return false
+      if (topic && !(person.interests || []).some((tag) => tag.toLowerCase().includes(topic))) return false
+      if (availabilityOnly && !person.availability) return false
+      if (joinedWithin !== 'all') {
+        const joinedAt = person.createdAt?.toMillis?.() ?? new Date(person.createdAt).getTime()
+        if (!Number.isFinite(joinedAt) || joinedAt > now || now - joinedAt > JOIN_WINDOWS_DAYS[joinedWithin] * 24 * 60 * 60 * 1000) return false
+      }
+      return true
+    })
+  }, [profiles, search, location, interest, availabilityOnly, joinedWithin, now, user?.uid])
+
+  function getStatus(personId) {
+    if (connections.some((connection) => connection.participants.includes(personId))) return 'connected'
+    if (requests.outgoing.some((request) => request.recipientId === personId)) return 'pending'
+    if (requests.incoming.some((request) => request.senderId === personId)) return 'received'
+    return ''
+  }
+
+  async function connect(person) {
+    if (!user) {
+      onAuthOpen('register')
+      return
+    }
+    if (getStatus(person.uid) === 'received') {
+      navigate('/account?tab=requests')
+      return
+    }
+    try {
+      await sendConnectionRequest(user.uid, person.uid)
+      notify(`Connection request sent to ${person.fullName}.`)
+    } catch (error) {
+      notify(error.message || 'Unable to send the connection request.', 'error')
+    }
+  }
+
+  async function loadMore() {
+    if (!cursor || loadingMore) return
+    setLoadingMore(true)
+    try {
+      const page = await fetchPublicProfiles(cursor)
+      setProfiles((current) => [...current, ...page.profiles.filter((next) => !current.some((person) => person.uid === next.uid))])
+      setCursor(page.cursor)
+      setHasMore(page.hasMore)
+    } catch (error) {
+      notify(error.message || 'Unable to load more profiles.', 'error')
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  return (
+    <>
+      <section className="discover-heading">
+        <div className="heading-copy">
+          <span className="eyebrow"><span className="eyebrow-dot" /> A COMMUNITY OF GOOD PEOPLE</span>
+          <h1>Make room for<br /><em>better connections.</em></h1>
+          <p>Meet people who share your curiosity, your values, and your appetite for what’s next.</p>
+        </div>
+        <div className="heading-art" aria-hidden="true">
+          <div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" />
+          <div className="art-leaf"><Leaf size={58} strokeWidth={1.3} /></div>
+          <span className="art-spark art-spark-one">✳</span><span className="art-spark art-spark-two">✦</span>
+        </div>
+      </section>
+      <section className="discovery-tools" aria-label="Search and filter people">
+        <label className="search-field">
+          <Search size={19} />
+          <input aria-label="Search people" onChange={(event) => onSearchChange(event.target.value)} placeholder="Search by name, interest, or keyword..." value={search} />
+          {search && <button aria-label="Clear search" onClick={() => onSearchChange('')} type="button"><X size={16} /></button>}
+        </label>
+        <div className="filter-row">
+          <label className="filter-field"><MapPin size={16} /><input aria-label="Filter by location" onChange={(event) => setLocation(event.target.value)} placeholder="Anywhere" value={location} /></label>
+          <label className="filter-field"><Sparkles size={15} /><input aria-label="Filter by interest" onChange={(event) => setInterest(event.target.value)} placeholder="Any interest" value={interest} /></label>
+          <button className={`filter-pill ${availabilityOnly ? 'filter-active' : ''}`} onClick={() => setAvailabilityOnly(!availabilityOnly)} type="button"><Filter size={15} /> Available <span className="filter-checkbox">{availabilityOnly && <Check size={11} />}</span></button>
+          <label className="filter-field joined-filter"><CalendarDays size={15} /><select aria-label="Filter by join date" onChange={(event) => setJoinedWithin(event.target.value)} value={joinedWithin}>
+            <option value="all">All profiles</option>
+            <option value="recent">Recently joined</option>
+            <option value="week">Within a week</option>
+            <option value="month">Within a month</option>
+            <option value="threeMonths">Within 3 months</option>
+            <option value="sixMonths">Within 6 months</option>
+            <option value="year">Within 1 year</option>
+            <option value="fiveYears">Within 5 years</option>
+          </select></label>
+        </div>
+      </section>
+      <section className="community-section">
+        <div className="section-heading">
+          <div><p className="eyebrow">YOUR COMMUNITY</p><h2>People to know <span>{profiles.length ? profiles.length : ''}</span></h2></div>
+          <span className="sort-menu"><ArrowDownUp size={15} /> Newest first <ChevronDown size={14} /></span>
+        </div>
+        {!configured ? (
+          <div className="state-card"><div className="state-icon"><Globe2 size={21} /></div><h3>Firebase setup needed</h3><p>Firebase is not configured. Copy .env.example to .env.local and add your Firebase web app settings.</p></div>
+        ) : loadError ? (
+          <div className="state-card"><div className="state-icon"><Globe2 size={21} /></div><h3>Something got in the way</h3><p>{loadError}</p><button className="button button-outline" onClick={loadFirstPage} type="button">Try again</button></div>
+        ) : loading ? (
+          <div className="loading-state"><LoaderCircle className="spin" size={25} /><span>Finding your community…</span></div>
+        ) : filteredProfiles.length ? (
+          <>
+            <div className="profile-grid">
+              {filteredProfiles.map((person) => <ProfileCard key={person.uid} onConnect={connect} onOpen={setSelectedProfile} profile={person} status={getStatus(person.uid)} />)}
+            </div>
+            {hasMore && <div className="load-more-wrap"><button className="button button-outline" disabled={loadingMore} onClick={loadMore} type="button">{loadingMore ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />} Load more people</button></div>}
+          </>
+        ) : (
+          <div className="state-card">
+            <div className="state-icon"><UsersRound size={21} /></div>
+            <h3>{profiles.length ? 'No people match those filters' : 'You’re early. That’s a good thing.'}</h3>
+            <p>{profiles.length ? 'Try another name, place, or interest—or clear your filters.' : 'The community is just getting started. Create a profile and be one of the first to say hello.'}</p>
+            {profiles.length ? <button className="button button-outline" onClick={() => { onSearchChange(''); setLocation(''); setInterest(''); setAvailabilityOnly(false); setJoinedWithin('all') }} type="button">Clear filters</button> : <button className="button button-primary" onClick={() => onAuthOpen('register')} type="button">Create your profile <ArrowRight size={15} /></button>}
+            {profiles.length > 0 && hasMore && <button className="button button-outline empty-load-more" disabled={loadingMore} onClick={loadMore} type="button">{loadingMore ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />} Load more people</button>}
+          </div>
+        )}
+      </section>
+      {selectedProfile && <ProfileDetail onClose={() => setSelectedProfile(null)} onConnect={connect} profile={selectedProfile} status={getStatus(selectedProfile.uid)} />}
+    </>
+  )
+}
+
+function RightSidebar() {
+  return (
+    <aside className="right-sidebar">
+      <section className="sidebar-card privacy-card">
+        <div className="privacy-icon"><ShieldCheck size={18} /></div>
+        <p className="eyebrow">DESIGNED WITH CARE</p>
+        <h3>Your boundaries,<br />your connections.</h3>
+        <p>Choose what you share. Your phone number and availability stay private until you say otherwise.</p>
+        <div className="privacy-link"><ShieldCheck size={15} /> Privacy is always in your hands</div>
+      </section>
+      <section className="sidebar-card invite-card">
+        <div className="invite-top"><span className="invite-icon"><UsersRound size={17} /></span><span className="eyebrow">GROW TOGETHER</span></div>
+        <h3>Know someone who belongs here?</h3>
+        <p>Great communities are made one good introduction at a time.</p>
+        <a className="invite-button" href={window.location.origin} rel="noreferrer" target="_blank">Invite a friend <ArrowRight size={14} /></a>
+      </section>
+      <footer className="site-footer"><span>© {COPYRIGHT_YEAR} People Connect</span><span>Made for meaningful connections</span></footer>
+    </aside>
+  )
+}
+
+const COPYRIGHT_YEAR = new Date().getFullYear()
+
+function AppLayout() {
+  const { user, profile, loading, configured, login, register, resetPassword } = useAuth()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [searchValue, setSearchValue] = useState('')
+  const [toast, setToast] = useState(null)
+  const [accountData, setAccountData] = useState(EMPTY_ACCOUNT_STATE)
+  const previousNotifications = useRef({ uid: null, ids: new Set() })
+  const notify = useCallback((message, type = 'success') => {
+    setToast({ message, type })
+    window.clearTimeout(window.toastTimer)
+    window.toastTimer = window.setTimeout(() => setToast(null), 4200)
+  }, [])
+
+  const showAuth = useCallback((mode = 'login') => {
+    navigate(mode === 'register' ? '/signup' : '/login')
+  }, [navigate])
+
+  const focusDiscoverySearch = useCallback(() => {
+    if (location.pathname !== '/') navigate('/')
+  }, [location.pathname, navigate])
+
+  const updateDiscoverySearch = useCallback((value) => {
+    setSearchValue(value)
+    if (location.pathname !== '/') navigate('/')
+  }, [location.pathname, navigate])
+
+  useEffect(() => {
+    if (!user) {
+      return undefined
+    }
+    const unsubscribe = subscribeToRequests(user.uid, (next) => {
+      setAccountData((current) => ({
+        ...(current.uid === user.uid ? current : EMPTY_ACCOUNT_STATE),
+        uid: user.uid,
+        requests: next,
+      }))
+    }, (error) => notify(error.message || 'Unable to load connection requests.', 'error'))
+    const unsubscribeConnections = subscribeToConnections(user.uid, (next) => {
+      setAccountData((current) => ({
+        ...(current.uid === user.uid ? current : EMPTY_ACCOUNT_STATE),
+        uid: user.uid,
+        connections: next,
+      }))
+    }, (error) => notify(error.message || 'Unable to load your connections.', 'error'))
+    const unsubscribeNotifications = subscribeToNotifications(user.uid, (next) => {
+      const previous = previousNotifications.current
+      const newNotifications = previous.uid === user.uid
+        ? next.filter((item) => !previous.ids.has(item.id) && !item.isRead)
+        : []
+      newNotifications.forEach((item) => {
+        notify(item.type === 'request_accepted' ? 'Your connection request was accepted.' : 'You received a new connection request.')
+      })
+      previousNotifications.current = { uid: user.uid, ids: new Set(next.map((item) => item.id)) }
+      setAccountData((current) => ({
+        ...(current.uid === user.uid ? current : EMPTY_ACCOUNT_STATE),
+        uid: user.uid,
+        notifications: next,
+      }))
+    }, (error) => notify(error.message || 'Unable to load notifications.', 'error'))
+    return () => {
+      unsubscribe()
+      unsubscribeConnections()
+      unsubscribeNotifications()
+    }
+  }, [user, notify])
+
+  const currentAccountData = accountData.uid === user?.uid ? accountData : EMPTY_ACCOUNT_STATE
+  const { requests, connections, notifications } = currentAccountData
+
+  async function openNotifications() {
+    try {
+      await markNotificationsRead(notifications)
+      navigate('/account?tab=requests')
+    } catch (error) {
+      notify(error.message || 'Unable to update notifications.', 'error')
+    }
+  }
+
+  async function submitAuth(mode, values) {
+    if (mode === 'register') return register(values)
+    if (mode === 'forgot') return resetPassword(values.email)
+    return login(values.email, values.password)
+  }
+
+  if (loading) {
+    return <main className="app-loading"><LoaderCircle className="spin" size={28} /><span>Getting things ready…</span></main>
+  }
+
+  const authPageMode = {
+    '/login': 'login',
+    '/signup': 'register',
+    '/forgot-password': 'forgot',
+  }[location.pathname]
+  if (authPageMode && user) return <Navigate replace to="/account" />
+  if (authPageMode) {
+    return (
+      <div className="app-shell min-h-screen">
+        <AuthPage configured={configured} mode={authPageMode} notify={notify} onSubmit={submitAuth} />
+        <Toast dismiss={() => setToast(null)} toast={toast} />
+      </div>
+    )
+  }
+
+  return (
+    <div className="app-shell min-h-screen">
+      <Header
+        onAuthOpen={showAuth}
+        onNotificationsOpen={openNotifications}
+        onSearchChange={updateDiscoverySearch}
+        onSearchFocus={focusDiscoverySearch}
+        searchValue={searchValue}
+        notify={notify}
+        unreadCount={notifications.filter((item) => !item.isRead).length}
+      />
+      <div className="workspace">
+        <Sidebar onAuthOpen={showAuth} profile={profile} user={user} />
+        <main className={`main-content ${location.pathname === '/account' ? 'account-main' : ''}`}>
+          <Routes>
+            <Route element={<Discover configured={configured} connections={connections} notify={notify} onAuthOpen={showAuth} onSearchChange={updateDiscoverySearch} requests={requests} search={searchValue} user={user} />} path="/" />
+            <Route element={user ? <AccountDashboard connections={connections} notify={notify} profile={profile} requests={requests} /> : <Navigate replace to="/" />} path="/account" />
+            <Route element={<Navigate replace to="/" />} path="*" />
+          </Routes>
+        </main>
+        <RightSidebar />
+      </div>
+      <Toast dismiss={() => setToast(null)} toast={toast} />
+    </div>
+  )
+}
+
+export default function App() {
+  return <AppLayout />
+}

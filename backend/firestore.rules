@@ -1,0 +1,121 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function isParticipant(data) {
+      return signedIn()
+        && (request.auth.uid == data.senderId || request.auth.uid == data.recipientId);
+    }
+
+    match /users/{userId} {
+      allow read, create, update, delete: if isOwner(userId);
+    }
+
+    match /publicProfiles/{userId} {
+      allow read: if resource.data.isPublic == true || isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && request.resource.data.isPublic is bool
+        && request.resource.data.keys().hasOnly([
+          'uid', 'fullName', 'username', 'bio', 'phone', 'location',
+          'availability', 'preferredDays', 'preferredTime', 'interests',
+          'avatarUrl', 'isPublic', 'createdAt', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId);
+    }
+
+    match /connectionRequests/{requestId} {
+      allow read: if isParticipant(resource.data);
+      allow create: if signedIn()
+        && request.resource.data.senderId == request.auth.uid
+        && request.resource.data.recipientId is string
+        && request.resource.data.recipientId != request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.keys().hasOnly(['senderId', 'recipientId', 'status', 'createdAt'])
+        && requestId == request.auth.uid + '_' + request.resource.data.recipientId
+        && exists(/databases/$(database)/documents/publicProfiles/$(request.resource.data.recipientId))
+        && get(/databases/$(database)/documents/publicProfiles/$(request.resource.data.recipientId)).data.isPublic == true;
+      allow update: if isParticipant(resource.data)
+        && request.resource.data.senderId == resource.data.senderId
+        && request.resource.data.recipientId == resource.data.recipientId
+        && (
+          (request.auth.uid == resource.data.recipientId
+            && resource.data.status == 'pending'
+            && request.resource.data.status in ['accepted', 'rejected']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (request.auth.uid == resource.data.senderId
+            && resource.data.status == 'pending'
+            && request.resource.data.status == 'canceled'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (request.auth.uid in [resource.data.senderId, resource.data.recipientId]
+            && resource.data.status == 'accepted'
+            && request.resource.data.status == 'canceled'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (request.auth.uid == resource.data.senderId
+            && resource.data.status in ['canceled', 'rejected']
+            && request.resource.data.status == 'pending'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'createdAt', 'updatedAt']))
+        );
+      allow delete: if isParticipant(resource.data);
+    }
+
+    match /connections/{connectionId} {
+      allow read, delete: if signedIn() && request.auth.uid in resource.data.participants;
+      allow create: if signedIn()
+        && request.resource.data.participants is list
+        && request.resource.data.participants.size() == 2
+        && request.resource.data.participants[0] < request.resource.data.participants[1]
+        && connectionId == request.resource.data.participants[0] + '_' + request.resource.data.participants[1]
+        && request.auth.uid in request.resource.data.participants
+        && existsAfter(/databases/$(database)/documents/connectionRequests/$(request.resource.data.requestId))
+        && getAfter(/databases/$(database)/documents/connectionRequests/$(request.resource.data.requestId)).data.status == 'accepted'
+        && request.resource.data.requestId == getAfter(/databases/$(database)/documents/connectionRequests/$(request.resource.data.requestId)).data.senderId
+          + '_' + getAfter(/databases/$(database)/documents/connectionRequests/$(request.resource.data.requestId)).data.recipientId
+        && request.resource.data.participants.hasAll([
+          getAfter(/databases/$(database)/documents/connectionRequests/$(request.resource.data.requestId)).data.senderId,
+          getAfter(/databases/$(database)/documents/connectionRequests/$(request.resource.data.requestId)).data.recipientId
+        ]);
+      allow update: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if signedIn() && resource.data.recipientId == request.auth.uid;
+      allow update: if signedIn()
+        && resource.data.recipientId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead'])
+        && request.resource.data.isRead is bool;
+      allow create: if signedIn()
+        && request.resource.data.senderId == request.auth.uid
+        && request.resource.data.recipientId is string
+        && request.resource.data.isRead == false
+        && request.resource.data.keys().hasOnly([
+          'recipientId', 'senderId', 'requestId', 'type', 'isRead', 'createdAt'
+        ])
+        && existsAfter(/databases/$(database)/documents/connectionRequests/$(request.resource.data.requestId))
+        && (
+          (
+            request.resource.data.type == 'connection_request'
+            && request.resource.data.requestId == request.auth.uid + '_' + request.resource.data.recipientId
+            && getAfter(/databases/$(database)/documents/connectionRequests/$(request.resource.data.requestId)).data.senderId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/connectionRequests/$(request.resource.data.requestId)).data.recipientId == request.resource.data.recipientId
+            && getAfter(/databases/$(database)/documents/connectionRequests/$(request.resource.data.requestId)).data.status == 'pending'
+          )
+          || (
+            request.resource.data.type == 'request_accepted'
+            && request.resource.data.requestId == request.resource.data.recipientId + '_' + request.auth.uid
+            && getAfter(/databases/$(database)/documents/connectionRequests/$(request.resource.data.requestId)).data.senderId == request.resource.data.recipientId
+            && getAfter(/databases/$(database)/documents/connectionRequests/$(request.resource.data.requestId)).data.recipientId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/connectionRequests/$(request.resource.data.requestId)).data.status == 'accepted'
+          )
+        );
+      allow delete: if signedIn() && resource.data.recipientId == request.auth.uid;
+    }
+  }
+}
