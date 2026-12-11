@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import { deleteUser, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth'
 import {
-  doc, getDocs, query, collection, where, writeBatch,
+  collection, doc, getDoc, getDocs, query, where, writeBatch,
 } from 'firebase/firestore'
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 import {
-  ArrowUpRight, Bell, BriefcaseBusiness, CalendarDays, Check, CheckCircle2, X,
-  ChevronRight, Clock3, Eye, EyeOff, Globe2, ImagePlus, LoaderCircle, LockKeyhole,
-  Phone, Settings, ShieldCheck, Sparkles, Trash2, UsersRound,
+  ArrowUpRight, Bell, CalendarDays, Check, CheckCircle2, X, ChevronRight, Clock3,
+  Eye, EyeOff, FileText, Globe2, ImagePlus, LoaderCircle, LockKeyhole, Mail, MapPin,
+  Phone, Settings, ShieldCheck, Sparkles, Tag, Trash2, UserRound, UsersRound,
 } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { auth, db, storage } from '../firebase/firebase'
 import { useAuth } from '../context/auth'
+import { isValidUsername, normalizeUsername, parseCommaSeparatedList } from '../lib/profileValues'
 import {
   fetchProfilesByIds, removeConnection, updateConnectionRequest,
 } from '../lib/connections'
@@ -20,7 +21,7 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const EMPTY_LIST = []
 const TABS = [
   { id: 'overview', label: 'Overview', icon: Sparkles },
-  { id: 'profile', label: 'My profile', icon: BriefcaseBusiness },
+  { id: 'profile', label: 'My profile', icon: UserRound },
   { id: 'connections', label: 'Connections', icon: UsersRound },
   { id: 'requests', label: 'Requests', icon: Bell },
   { id: 'settings', label: 'Settings', icon: Settings },
@@ -46,13 +47,22 @@ function ProfileEditor({ profile, notify }) {
     bio: profile?.bio || '',
     phone: profile?.phone || '',
     location: profile?.location || '',
+    profession: profile?.profession || '',
+    skills: (profile?.skills || []).join(', '),
     availability: profile?.availability || '',
     preferredDays: profile?.preferredDays || [],
     preferredTime: profile?.preferredTime || '',
     interests: (profile?.interests || []).join(', '),
+    showBio: profile?.showBio === true,
     showPhone: profile?.showPhone === true,
-    showSchedule: profile?.showSchedule !== false,
-    isPublic: profile?.isPublic !== false,
+    showEmail: profile?.showEmail === true,
+    showLocation: profile?.showLocation === true,
+    showProfession: profile?.showProfession === true,
+    showSkills: profile?.showSkills === true,
+    showSchedule: profile?.showSchedule === true,
+    showInterests: profile?.showInterests === true,
+    showAvatar: profile?.showAvatar === true,
+    isPublic: profile?.isPublic === true,
   }))
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -60,6 +70,23 @@ function ProfileEditor({ profile, notify }) {
   function update(event) {
     const { name, value, type, checked } = event.target
     setForm((current) => ({ ...current, [name]: type === 'checkbox' ? checked : value }))
+  }
+
+  function getProfileUpdates(overrides = {}) {
+    const nextForm = { ...form, ...overrides }
+    return {
+      ...nextForm,
+      fullName: nextForm.fullName.trim(),
+      username: normalizeUsername(nextForm.username),
+      bio: nextForm.bio.trim(),
+      phone: nextForm.phone.trim(),
+      location: nextForm.location.trim(),
+      profession: nextForm.profession.trim(),
+      skills: parseCommaSeparatedList(nextForm.skills),
+      availability: nextForm.availability.trim(),
+      interests: parseCommaSeparatedList(nextForm.interests),
+      preferredDays: nextForm.preferredDays,
+    }
   }
 
   async function uploadAvatar(event) {
@@ -78,7 +105,7 @@ function ProfileEditor({ profile, notify }) {
       const imageRef = ref(storage, `profilePictures/${auth.currentUser.uid}/avatar`)
       await uploadBytes(imageRef, file, { contentType: file.type })
       const avatarUrl = await getDownloadURL(imageRef)
-      const next = await saveProfile({ ...form, avatarUrl, interests: parseInterests(form.interests) })
+      const next = await saveProfile(getProfileUpdates({ avatarUrl }))
       setForm((current) => ({ ...current, avatarUrl: next.avatarUrl }))
       notify('Profile photo updated.')
     } catch (error) {
@@ -95,16 +122,13 @@ function ProfileEditor({ profile, notify }) {
       notify('Add your name before saving.', 'error')
       return
     }
+    if (!isValidUsername(normalizeUsername(form.username))) {
+      notify('Use a username with 3–100 letters, numbers, dots, underscores, or hyphens.', 'error')
+      return
+    }
     setSaving(true)
     try {
-      await saveProfile({
-        ...form,
-        fullName: form.fullName.trim(),
-        username: form.username.trim().replace(/^@/, ''),
-        bio: form.bio.trim(),
-        interests: parseInterests(form.interests),
-        preferredDays: form.preferredDays,
-      })
+      await saveProfile(getProfileUpdates())
       notify('Your profile has been saved.')
     } catch (error) {
       notify(error.message || 'Unable to save your profile.', 'error')
@@ -133,14 +157,16 @@ function ProfileEditor({ profile, notify }) {
       </section>
 
       <section className="editor-section">
-        <div className="section-title"><span className="settings-icon"><BriefcaseBusiness size={17} /></span><div><h3>The basics</h3><p>Help people know who they’re meeting.</p></div></div>
+        <div className="section-title"><span className="settings-icon"><UserRound size={17} /></span><div><h3>The basics</h3><p>Help people know who they’re meeting.</p></div></div>
         <div className="form-grid">
           <label>Full name<input autoComplete="name" maxLength="80" name="fullName" onChange={update} placeholder="Your name" required value={form.fullName} /></label>
-          <label>Username<span className="input-prefix"><span>@</span><input maxLength="30" name="username" onChange={update} placeholder="yourname" value={form.username} /></span></label>
+          <label>Username<span className="input-prefix"><span>@</span><input autoComplete="username" maxLength="100" minLength="3" name="username" onChange={update} pattern="[A-Za-z0-9](?:[A-Za-z0-9._]|-){2,99}" placeholder="yourname" required value={form.username} /></span></label>
           <label className="wide-field">A little about you<textarea maxLength="240" name="bio" onChange={update} placeholder="What are you curious about? What would you like to connect over?" rows="4" value={form.bio} /><small className="field-counter">{form.bio.length}/240</small></label>
           <label>Location<input maxLength="100" name="location" onChange={update} placeholder="City, country" value={form.location} /></label>
           <label>Phone number<input autoComplete="tel" maxLength="40" name="phone" onChange={update} placeholder="Your number" type="tel" value={form.phone} /></label>
-          <label>Interests <span className="field-hint">Separate with commas</span><input maxLength="180" name="interests" onChange={update} placeholder="Design, hiking, climate..." value={form.interests} /></label>
+          <label>Interests <span className="field-hint">Separate with commas</span><input maxLength="300" name="interests" onChange={update} placeholder="Design, hiking, climate..." value={form.interests} /></label>
+          <label>Profession or occupation <span className="field-hint">Optional</span><input maxLength="100" name="profession" onChange={update} placeholder="e.g. Product designer" value={form.profession} /></label>
+          <label>Skills <span className="field-hint">Optional · separate with commas</span><input maxLength="300" name="skills" onChange={update} placeholder="Design, coaching, writing" value={form.skills} /></label>
         </div>
       </section>
 
@@ -156,18 +182,21 @@ function ProfileEditor({ profile, notify }) {
       <section className="editor-section">
         <div className="section-title"><span className="settings-icon"><ShieldCheck size={17} /></span><div><h3>Privacy & visibility</h3><p>You’re in control of what people can see.</p></div></div>
         <div className="privacy-options">
-          <label className="privacy-option"><span className="privacy-option-icon"><Globe2 size={17} /></span><span className="privacy-option-copy"><strong>Show my profile in discovery</strong><small>People can find your profile and send you a request.</small></span><input checked={form.isPublic} name="isPublic" onChange={update} type="checkbox" /><i className="toggle-switch" /></label>
-          <label className="privacy-option"><span className="privacy-option-icon"><Phone size={17} /></span><span className="privacy-option-copy"><strong>Show my phone number</strong><small>Your number is only public when this is on.</small></span><input checked={form.showPhone} name="showPhone" onChange={update} type="checkbox" /><i className="toggle-switch" /></label>
-          <label className="privacy-option"><span className="privacy-option-icon"><Clock3 size={17} /></span><span className="privacy-option-copy"><strong>Show my availability</strong><small>Share your schedule with people browsing.</small></span><input checked={form.showSchedule} name="showSchedule" onChange={update} type="checkbox" /><i className="toggle-switch" /></label>
+          <label className="privacy-option"><span className="privacy-option-icon"><Globe2 size={17} /></span><span className="privacy-option-copy"><strong>Publish my profile</strong><small>Your name and username appear in public discovery.</small></span><input checked={form.isPublic} name="isPublic" onChange={update} type="checkbox" /><i className="toggle-switch" /></label>
+          <label className="privacy-option"><span className="privacy-option-icon"><FileText size={17} /></span><span className="privacy-option-copy"><strong>Show my biography</strong><small>Share your personal introduction.</small></span><input checked={form.showBio} name="showBio" onChange={update} type="checkbox" /><i className="toggle-switch" /></label>
+          <label className="privacy-option"><span className="privacy-option-icon"><Phone size={17} /></span><span className="privacy-option-copy"><strong>Show my phone number</strong><small>Private until you turn this on.</small></span><input checked={form.showPhone} name="showPhone" onChange={update} type="checkbox" /><i className="toggle-switch" /></label>
+          <label className="privacy-option"><span className="privacy-option-icon"><Mail size={17} /></span><span className="privacy-option-copy"><strong>Show my email address</strong><small>Private until you turn this on.</small></span><input checked={form.showEmail} name="showEmail" onChange={update} type="checkbox" /><i className="toggle-switch" /></label>
+          <label className="privacy-option"><span className="privacy-option-icon"><MapPin size={17} /></span><span className="privacy-option-copy"><strong>Show my location</strong><small>Share your city or region.</small></span><input checked={form.showLocation} name="showLocation" onChange={update} type="checkbox" /><i className="toggle-switch" /></label>
+          <label className="privacy-option"><span className="privacy-option-icon"><UserRound size={17} /></span><span className="privacy-option-copy"><strong>Show my profession</strong><small>Share your occupation with the community.</small></span><input checked={form.showProfession} name="showProfession" onChange={update} type="checkbox" /><i className="toggle-switch" /></label>
+          <label className="privacy-option"><span className="privacy-option-icon"><Tag size={17} /></span><span className="privacy-option-copy"><strong>Show my skills</strong><small>Share your skills with the community.</small></span><input checked={form.showSkills} name="showSkills" onChange={update} type="checkbox" /><i className="toggle-switch" /></label>
+          <label className="privacy-option"><span className="privacy-option-icon"><Clock3 size={17} /></span><span className="privacy-option-copy"><strong>Show my availability</strong><small>Your days and times are private until enabled.</small></span><input checked={form.showSchedule} name="showSchedule" onChange={update} type="checkbox" /><i className="toggle-switch" /></label>
+          <label className="privacy-option"><span className="privacy-option-icon"><Sparkles size={17} /></span><span className="privacy-option-copy"><strong>Show my interests</strong><small>Share the topics you enjoy.</small></span><input checked={form.showInterests} name="showInterests" onChange={update} type="checkbox" /><i className="toggle-switch" /></label>
+          <label className="privacy-option"><span className="privacy-option-icon"><ImagePlus size={17} /></span><span className="privacy-option-copy"><strong>Show my profile photo</strong><small>Display your uploaded photo publicly.</small></span><input checked={form.showAvatar} name="showAvatar" onChange={update} type="checkbox" /><i className="toggle-switch" /></label>
         </div>
       </section>
       <div className="form-actions"><span>Your changes only update your profile.</span><button className="button button-primary" disabled={saving} type="submit">{saving ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />} Save changes</button></div>
     </form>
   )
-}
-
-function parseInterests(value) {
-  return [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))].slice(0, 12)
 }
 
 function Overview({ profile, connections, requests, setTab }) {
@@ -300,26 +329,40 @@ function AccountSettings({ profile, notify }) {
       await reauthenticateWithCredential(auth.currentUser, credential)
 
       const uid = auth.currentUser.uid
-      const [sent, received, connectionSnapshot, notificationSnapshot] = await Promise.all([
+      const [sent, received, connectionSnapshot, receivedNotificationSnapshot, sentNotificationSnapshot, postSnapshot] = await Promise.all([
         getDocs(query(collection(db, 'connectionRequests'), where('senderId', '==', uid))),
         getDocs(query(collection(db, 'connectionRequests'), where('recipientId', '==', uid))),
         getDocs(query(collection(db, 'connections'), where('participants', 'array-contains', uid))),
         getDocs(query(collection(db, 'notifications'), where('recipientId', '==', uid))),
+        getDocs(query(collection(db, 'notifications'), where('senderId', '==', uid))),
+        getDocs(query(collection(db, 'posts'), where('authorId', '==', uid))),
       ])
+      const username = normalizeUsername(profile?.username || '')
+      const usernameRef = username ? doc(db, 'usernames', username) : null
+      const usernameClaim = usernameRef ? await getDoc(usernameRef) : null
       const deleteRefs = [
         ...sent.docs.map((item) => item.ref),
         ...received.docs.map((item) => item.ref),
         ...connectionSnapshot.docs.map((item) => item.ref),
-        ...notificationSnapshot.docs.map((item) => item.ref),
+        ...receivedNotificationSnapshot.docs.map((item) => item.ref),
+        ...sentNotificationSnapshot.docs.map((item) => item.ref),
+        ...postSnapshot.docs.map((item) => item.ref),
+        ...(usernameClaim?.exists() && usernameClaim.data().uid === uid ? [usernameRef] : []),
         doc(db, 'users', uid),
         doc(db, 'publicProfiles', uid),
       ]
+      if (profile?.avatarUrl) {
+        try {
+          await deleteObject(ref(storage, `profilePictures/${uid}/avatar`))
+        } catch (error) {
+          if (error.code !== 'storage/object-not-found') throw error
+        }
+      }
       for (let index = 0; index < deleteRefs.length; index += 450) {
         const batch = writeBatch(db)
         deleteRefs.slice(index, index + 450).forEach((item) => batch.delete(item))
         await batch.commit()
       }
-      if (profile?.avatarUrl) await deleteObject(ref(storage, profile.avatarUrl))
       await deleteUser(auth.currentUser)
     } catch (error) {
       notify(error.message || 'Unable to delete your account. Please try again.', 'error')

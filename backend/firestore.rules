@@ -5,8 +5,144 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function verifiedUser() {
+      return signedIn() && request.auth.token.email_verified == true;
+    }
+
     function isOwner(userId) {
       return signedIn() && request.auth.uid == userId;
+    }
+
+    function validUsername(username) {
+      return username is string && username.matches('^[a-z0-9][a-z0-9._-]{2,99}$');
+    }
+
+    function hasUsernameClaim(userId, username) {
+      return existsAfter(/databases/$(database)/documents/usernames/$(username))
+        && getAfter(/databases/$(database)/documents/usernames/$(username)).data.uid == userId;
+    }
+
+    function validUserProfile(userId) {
+      return request.resource.data.keys().hasOnly([
+          'uid', 'email', 'fullName', 'role', 'username', 'bio', 'phone', 'location',
+          'profession', 'skills', 'availability', 'preferredDays', 'preferredTime',
+          'interests', 'avatarUrl', 'showBio', 'showPhone', 'showEmail', 'showLocation',
+          'showProfession', 'showSkills', 'showSchedule', 'showInterests', 'showAvatar',
+          'isPublic', 'createdAt', 'updatedAt', 'termsAcceptedAt'
+        ])
+        && request.resource.data.uid == userId
+        && request.resource.data.email is string
+        && request.resource.data.email.size() <= 254
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() > 0
+        && request.resource.data.fullName.size() <= 80
+        && request.resource.data.role == 'user'
+        && validUsername(request.resource.data.username)
+        && request.resource.data.bio is string
+        && request.resource.data.bio.size() <= 240
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() <= 40
+        && request.resource.data.location is string
+        && request.resource.data.location.size() <= 100
+        && request.resource.data.profession is string
+        && request.resource.data.profession.size() <= 100
+        && request.resource.data.skills is list
+        && request.resource.data.skills.size() <= 20
+        && request.resource.data.availability is string
+        && request.resource.data.availability.size() <= 100
+        && request.resource.data.preferredDays is list
+        && request.resource.data.preferredDays.size() <= 7
+        && request.resource.data.preferredTime is string
+        && request.resource.data.preferredTime.size() <= 40
+        && request.resource.data.interests is list
+        && request.resource.data.interests.size() <= 20
+        && request.resource.data.avatarUrl is string
+        && request.resource.data.avatarUrl.size() <= 2048
+        && request.resource.data.showBio is bool
+        && request.resource.data.showPhone is bool
+        && request.resource.data.showEmail is bool
+        && request.resource.data.showLocation is bool
+        && request.resource.data.showProfession is bool
+        && request.resource.data.showSkills is bool
+        && request.resource.data.showSchedule is bool
+        && request.resource.data.showInterests is bool
+        && request.resource.data.showAvatar is bool
+        && request.resource.data.isPublic is bool
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt == request.time
+        && (!request.resource.data.keys().hasAny(['termsAcceptedAt'])
+          || request.resource.data.termsAcceptedAt is timestamp)
+        && hasUsernameClaim(userId, request.resource.data.username);
+    }
+
+    function initialPrivateProfile(userId) {
+      return isOwner(userId)
+        && existsAfter(/databases/$(database)/documents/users/$(userId))
+        && getAfter(/databases/$(database)/documents/users/$(userId)).data.isPublic == false
+        && getAfter(/databases/$(database)/documents/users/$(userId)).data.showPhone == false
+        && getAfter(/databases/$(database)/documents/users/$(userId)).data.showEmail == false
+        && getAfter(/databases/$(database)/documents/users/$(userId)).data.showSchedule == false;
+    }
+
+    function validPublicProfile(userId) {
+      let userPath = /databases/$(database)/documents/users/$(userId);
+      return request.resource.data.keys().hasOnly([
+          'uid', 'fullName', 'username', 'bio', 'phone', 'email', 'location', 'profession',
+          'skills', 'availability', 'preferredDays', 'preferredTime', 'interests', 'avatarUrl',
+          'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.uid == userId
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() > 0
+        && request.resource.data.fullName.size() <= 80
+        && validUsername(request.resource.data.username)
+        && request.resource.data.isPublic is bool
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt == request.time
+        && existsAfter(userPath)
+        && getAfter(userPath).data.fullName == request.resource.data.fullName
+        && getAfter(userPath).data.username == request.resource.data.username
+        && getAfter(userPath).data.isPublic == request.resource.data.isPublic
+        && getAfter(userPath).data.createdAt == request.resource.data.createdAt
+        && hasUsernameClaim(userId, request.resource.data.username)
+        && (request.resource.data.isPublic
+          || !request.resource.data.keys().hasAny([
+            'bio', 'phone', 'email', 'location', 'profession', 'skills', 'availability',
+            'preferredDays', 'preferredTime', 'interests', 'avatarUrl'
+          ]))
+        && (!request.resource.data.keys().hasAny(['bio'])
+          || (getAfter(userPath).data.showBio == true
+            && request.resource.data.bio == getAfter(userPath).data.bio))
+        && (!request.resource.data.keys().hasAny(['phone'])
+          || (getAfter(userPath).data.showPhone == true
+            && request.resource.data.phone == getAfter(userPath).data.phone))
+        && (!request.resource.data.keys().hasAny(['email'])
+          || (getAfter(userPath).data.showEmail == true
+            && request.resource.data.email == getAfter(userPath).data.email))
+        && (!request.resource.data.keys().hasAny(['location'])
+          || (getAfter(userPath).data.showLocation == true
+            && request.resource.data.location == getAfter(userPath).data.location))
+        && (!request.resource.data.keys().hasAny(['profession'])
+          || (getAfter(userPath).data.showProfession == true
+            && request.resource.data.profession == getAfter(userPath).data.profession))
+        && (!request.resource.data.keys().hasAny(['skills'])
+          || (getAfter(userPath).data.showSkills == true
+            && request.resource.data.skills == getAfter(userPath).data.skills))
+        && (!request.resource.data.keys().hasAny(['availability'])
+          || (getAfter(userPath).data.showSchedule == true
+            && request.resource.data.availability == getAfter(userPath).data.availability))
+        && (!request.resource.data.keys().hasAny(['preferredDays'])
+          || (getAfter(userPath).data.showSchedule == true
+            && request.resource.data.preferredDays == getAfter(userPath).data.preferredDays))
+        && (!request.resource.data.keys().hasAny(['preferredTime'])
+          || (getAfter(userPath).data.showSchedule == true
+            && request.resource.data.preferredTime == getAfter(userPath).data.preferredTime))
+        && (!request.resource.data.keys().hasAny(['interests'])
+          || (getAfter(userPath).data.showInterests == true
+            && request.resource.data.interests == getAfter(userPath).data.interests))
+        && (!request.resource.data.keys().hasAny(['avatarUrl'])
+          || (getAfter(userPath).data.showAvatar == true
+            && request.resource.data.avatarUrl == getAfter(userPath).data.avatarUrl));
     }
 
     function isParticipant(data) {
@@ -14,26 +150,111 @@ service cloud.firestore {
         && (request.auth.uid == data.senderId || request.auth.uid == data.recipientId);
     }
 
+    function validPost(post) {
+      return post.content is string
+        && post.content.size() > 0
+        && post.content.size() <= 2000;
+    }
+
+    function postAuthorMatches(userId) {
+      let userPath = /databases/$(database)/documents/users/$(userId);
+      return exists(userPath)
+        && request.resource.data.authorName == get(userPath).data.fullName
+        && request.resource.data.authorUsername == get(userPath).data.username
+        && request.resource.data.authorAvatarUrl is string
+        && request.resource.data.authorAvatarUrl.size() <= 2048
+        && (request.resource.data.authorAvatarUrl == ''
+          || (get(userPath).data.showAvatar == true
+            && request.resource.data.authorAvatarUrl == get(userPath).data.avatarUrl));
+    }
+
     match /users/{userId} {
-      allow read, create, update, delete: if isOwner(userId);
+      allow read, delete: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && validUserProfile(userId)
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.termsAcceptedAt == request.time
+        && request.resource.data.isPublic == false
+        && request.resource.data.showBio == false
+        && request.resource.data.showPhone == false
+        && request.resource.data.showEmail == false
+        && request.resource.data.showLocation == false
+        && request.resource.data.showProfession == false
+        && request.resource.data.showSkills == false
+        && request.resource.data.showSchedule == false
+        && request.resource.data.showInterests == false
+        && request.resource.data.showAvatar == false
+        && existsAfter(/databases/$(database)/documents/publicProfiles/$(userId))
+        && getAfter(/databases/$(database)/documents/publicProfiles/$(userId)).data.username == request.resource.data.username;
+      allow update: if verifiedUser()
+        && isOwner(userId)
+        && validUserProfile(userId)
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (!resource.data.keys().hasAny(['termsAcceptedAt'])
+          || request.resource.data.termsAcceptedAt == resource.data.termsAcceptedAt)
+        && (!resource.data.keys().hasAny(['role']) || resource.data.role == 'user')
+        && (!resource.data.keys().hasAny(['username'])
+          || request.resource.data.username == resource.data.username
+          || !existsAfter(/databases/$(database)/documents/usernames/$(resource.data.username)))
+        && existsAfter(/databases/$(database)/documents/publicProfiles/$(userId))
+        && getAfter(/databases/$(database)/documents/publicProfiles/$(userId)).data.username == request.resource.data.username;
     }
 
     match /publicProfiles/{userId} {
       allow read: if resource.data.isPublic == true || isOwner(userId);
-      allow create, update: if isOwner(userId)
-        && request.resource.data.uid == userId
-        && request.resource.data.isPublic is bool
-        && request.resource.data.keys().hasOnly([
-          'uid', 'fullName', 'username', 'bio', 'phone', 'location',
-          'availability', 'preferredDays', 'preferredTime', 'interests',
-          'avatarUrl', 'isPublic', 'createdAt', 'updatedAt'
-        ]);
+      allow create: if isOwner(userId)
+        && validPublicProfile(userId)
+        && (verifiedUser() || initialPrivateProfile(userId));
+      allow update: if isOwner(userId)
+        && verifiedUser()
+        && validPublicProfile(userId);
       allow delete: if isOwner(userId);
     }
 
+    match /usernames/{username} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if isOwner(request.resource.data.uid)
+        && validUsername(username)
+        && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
+        && request.resource.data.createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username == username
+        && existsAfter(/databases/$(database)/documents/publicProfiles/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/publicProfiles/$(request.auth.uid)).data.username == username
+        && (verifiedUser() || initialPrivateProfile(request.auth.uid));
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    match /posts/{postId} {
+      allow read: if true;
+      allow create: if verifiedUser()
+        && request.resource.data.keys().hasOnly([
+          'authorId', 'authorName', 'authorUsername', 'authorAvatarUrl', 'content', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.authorName is string
+        && request.resource.data.authorName.size() > 0
+        && request.resource.data.authorName.size() <= 80
+        && validUsername(request.resource.data.authorUsername)
+        && validPost(request.resource.data)
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && postAuthorMatches(request.auth.uid);
+      allow update: if verifiedUser()
+        && resource.data.authorId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['content', 'updatedAt'])
+        && validPost(request.resource.data)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if signedIn() && resource.data.authorId == request.auth.uid;
+    }
+
     match /connectionRequests/{requestId} {
-      allow read: if isParticipant(resource.data);
-      allow create: if signedIn()
+      allow read: if verifiedUser() && isParticipant(resource.data);
+      allow create: if verifiedUser()
         && request.resource.data.senderId == request.auth.uid
         && request.resource.data.recipientId is string
         && request.resource.data.recipientId != request.auth.uid
@@ -42,7 +263,8 @@ service cloud.firestore {
         && requestId == request.auth.uid + '_' + request.resource.data.recipientId
         && exists(/databases/$(database)/documents/publicProfiles/$(request.resource.data.recipientId))
         && get(/databases/$(database)/documents/publicProfiles/$(request.resource.data.recipientId)).data.isPublic == true;
-      allow update: if isParticipant(resource.data)
+      allow update: if verifiedUser()
+        && isParticipant(resource.data)
         && request.resource.data.senderId == resource.data.senderId
         && request.resource.data.recipientId == resource.data.recipientId
         && (
@@ -63,12 +285,12 @@ service cloud.firestore {
             && request.resource.data.status == 'pending'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'createdAt', 'updatedAt']))
         );
-      allow delete: if isParticipant(resource.data);
+      allow delete: if verifiedUser() && isParticipant(resource.data);
     }
 
     match /connections/{connectionId} {
-      allow read, delete: if signedIn() && request.auth.uid in resource.data.participants;
-      allow create: if signedIn()
+      allow read, delete: if verifiedUser() && request.auth.uid in resource.data.participants;
+      allow create: if verifiedUser()
         && request.resource.data.participants is list
         && request.resource.data.participants.size() == 2
         && request.resource.data.participants[0] < request.resource.data.participants[1]
@@ -86,12 +308,13 @@ service cloud.firestore {
     }
 
     match /notifications/{notificationId} {
-      allow read: if signedIn() && resource.data.recipientId == request.auth.uid;
-      allow update: if signedIn()
+      allow read: if verifiedUser()
+        && (resource.data.recipientId == request.auth.uid || resource.data.senderId == request.auth.uid);
+      allow update: if verifiedUser()
         && resource.data.recipientId == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead'])
         && request.resource.data.isRead is bool;
-      allow create: if signedIn()
+      allow create: if verifiedUser()
         && request.resource.data.senderId == request.auth.uid
         && request.resource.data.recipientId is string
         && request.resource.data.isRead == false
@@ -115,7 +338,7 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/connectionRequests/$(request.resource.data.requestId)).data.status == 'accepted'
           )
         );
-      allow delete: if signedIn() && resource.data.recipientId == request.auth.uid;
+      allow delete: if verifiedUser() && resource.data.recipientId == request.auth.uid;
     }
   }
 }

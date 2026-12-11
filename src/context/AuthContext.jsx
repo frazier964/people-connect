@@ -1,44 +1,80 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  browserLocalPersistence,
   createUserWithEmailAndPassword,
+  deleteUser,
   onAuthStateChanged,
+  reload,
   sendEmailVerification,
   sendPasswordResetEmail,
+  setPersistence,
   signInWithEmailAndPassword,
   signOut,
   updateProfile,
 } from 'firebase/auth'
-import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore'
+import {
+  collection, doc, getDoc, getDocs, limit, query, runTransaction, serverTimestamp, where,
+} from 'firebase/firestore'
 import { auth, db, isFirebaseConfigured } from '../firebase/firebase'
 import { AuthContext } from './auth'
+import { isValidUsername, normalizeUsername } from '../lib/profileValues'
 import { publicProfileFrom } from '../lib/profiles'
 
+function usernameError(code, message) {
+  const error = new Error(message)
+  error.code = code
+  return error
+}
+
+async function publicUsernameIsTaken(username, exceptUid = '') {
+  const matches = await getDocs(query(
+    collection(db, 'publicProfiles'),
+    where('username', '==', username),
+    where('isPublic', '==', true),
+    limit(2),
+  ))
+  return matches.docs.some((item) => item.id !== exceptUid)
+}
+
 function makeProfileDocument(user, details = {}) {
-  const createdAt = details.createdAt || serverTimestamp()
-  return {
+  const profile = {
     uid: user.uid,
-    email: user.email,
-    fullName: details.fullName || user.displayName || '',
+    email: user.email || '',
+    fullName: details.fullName?.trim() || user.displayName || '',
+    role: 'user',
     username: details.username || '',
     bio: details.bio || '',
     phone: details.phone || '',
     location: details.location || '',
+    profession: details.profession || '',
+    skills: details.skills || [],
     availability: details.availability || '',
     preferredDays: details.preferredDays || [],
     preferredTime: details.preferredTime || '',
     interests: details.interests || [],
     avatarUrl: details.avatarUrl || user.photoURL || '',
+    showBio: details.showBio === true,
     showPhone: details.showPhone === true,
-    showSchedule: details.showSchedule !== false,
-    isPublic: details.isPublic !== false,
-    createdAt,
+    showEmail: details.showEmail === true,
+    showLocation: details.showLocation === true,
+    showProfession: details.showProfession === true,
+    showSkills: details.showSkills === true,
+    showSchedule: details.showSchedule === true,
+    showInterests: details.showInterests === true,
+    showAvatar: details.showAvatar === true,
+    isPublic: details.isPublic === true,
+    createdAt: details.createdAt || serverTimestamp(),
     updatedAt: serverTimestamp(),
   }
+  if (details.termsAcceptedAt) profile.termsAcceptedAt = details.termsAcceptedAt
+  return profile
 }
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [profile, setProfile] = useState(null)
+  const [emailVerified, setEmailVerified] = useState(false)
+  const [registrationPending, setRegistrationPending] = useState(false)
   const [loading, setLoading] = useState(isFirebaseConfigured)
 
   useEffect(() => {
@@ -48,6 +84,7 @@ export function AuthProvider({ children }) {
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       const currentSequence = ++profileLoadSequence
       setUser(currentUser)
+      setEmailVerified(currentUser?.emailVerified === true)
       if (!currentUser) {
         setProfile(null)
         setLoading(false)
@@ -76,6 +113,8 @@ export function AuthProvider({ children }) {
   const value = useMemo(() => ({
     user,
     profile,
+    emailVerified,
+    registrationPending,
     loading,
     configured: isFirebaseConfigured,
     refreshProfile: async () => {
@@ -83,32 +122,125 @@ export function AuthProvider({ children }) {
       const profileSnapshot = await getDoc(doc(db, 'users', user.uid))
       setProfile(profileSnapshot.exists() ? profileSnapshot.data() : null)
     },
-    login: (email, password) => signInWithEmailAndPassword(auth, email, password),
+    refreshAuthUser: async () => {
+      const currentUser = auth.currentUser
+      if (!currentUser) return false
+      await reload(currentUser)
+      await currentUser.getIdToken(true)
+      setUser(currentUser)
+      setEmailVerified(currentUser.emailVerified === true)
+      return currentUser.emailVerified === true
+    },
+    resendVerification: async () => {
+      if (!auth.currentUser) throw new Error('Sign in before requesting a verification email.')
+      await sendEmailVerification(auth.currentUser)
+    },
+    login: async (email, password) => {
+      await setPersistence(auth, browserLocalPersistence)
+      return signInWithEmailAndPassword(auth, email.trim(), password)
+    },
     logout: () => signOut(auth),
-    resetPassword: (email) => sendPasswordResetEmail(auth, email),
-    register: async ({ fullName, email, password }) => {
-      const credential = await createUserWithEmailAndPassword(auth, email, password)
-      await updateProfile(credential.user, { displayName: fullName.trim() })
-      const username = `${fullName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '.')}.${credential.user.uid.slice(0, 5)}`
-      const newProfile = makeProfileDocument(credential.user, { fullName: fullName.trim(), username })
-      const batch = writeBatch(db)
-      batch.set(doc(db, 'users', credential.user.uid), newProfile)
-      batch.set(doc(db, 'publicProfiles', credential.user.uid), publicProfileFrom(newProfile))
-      await batch.commit()
-      setProfile(newProfile)
-      await sendEmailVerification(credential.user)
+    resetPassword: (email) => sendPasswordResetEmail(auth, email.trim()),
+    register: async (details) => {
+      const username = normalizeUsername(details.username)
+      const fullName = details.fullName?.trim() || ''
+      if (!fullName) throw new Error('Enter your full name before registering.')
+      if (!isValidUsername(username)) {
+        throw usernameError('username/invalid', 'Use a username with 3–100 letters, numbers, dots, underscores, or hyphens.')
+      }
+      if (details.password !== details.confirmPassword) {
+        throw new Error('Your passwords do not match.')
+      }
+      if (details.termsAccepted !== true) {
+        throw new Error('Accept the Terms and Conditions to create your account.')
+      }
+      if (await publicUsernameIsTaken(username)) {
+        throw usernameError('username/already-exists', 'That username is already taken. Please choose another.')
+      }
+
+      setRegistrationPending(true)
+      try {
+        await setPersistence(auth, browserLocalPersistence)
+        const credential = await createUserWithEmailAndPassword(auth, details.email.trim(), details.password)
+        const newProfile = makeProfileDocument(credential.user, {
+          fullName,
+          username,
+          phone: details.phone?.trim() || '',
+          isPublic: false,
+          termsAcceptedAt: serverTimestamp(),
+        })
+        const claimRef = doc(db, 'usernames', username)
+        try {
+          await updateProfile(credential.user, { displayName: fullName })
+          await runTransaction(db, async (transaction) => {
+            const claimSnapshot = await transaction.get(claimRef)
+            if (claimSnapshot.exists()) {
+              throw usernameError('username/already-exists', 'That username is already taken. Please choose another.')
+            }
+            transaction.set(claimRef, { uid: credential.user.uid, createdAt: serverTimestamp() })
+            transaction.set(doc(db, 'users', credential.user.uid), newProfile)
+            transaction.set(doc(db, 'publicProfiles', credential.user.uid), publicProfileFrom(newProfile))
+          })
+        } catch (error) {
+          try {
+            await deleteUser(credential.user)
+          } catch (cleanupError) {
+            console.error('Unable to remove the incomplete authentication account.', cleanupError)
+          }
+          throw error
+        }
+        setProfile(newProfile)
+        try {
+          await sendEmailVerification(credential.user)
+          return { verificationSent: true }
+        } catch (error) {
+          console.error('Account created, but verification email could not be sent.', error)
+          return { verificationSent: false }
+        }
+      } finally {
+        setRegistrationPending(false)
+      }
     },
     saveProfile: async (updates) => {
       if (!user) throw new Error('You must be signed in to update your profile.')
-      const nextProfile = makeProfileDocument(user, { ...profile, ...updates })
-      const batch = writeBatch(db)
-      batch.set(doc(db, 'users', user.uid), nextProfile)
-      batch.set(doc(db, 'publicProfiles', user.uid), publicProfileFrom(nextProfile))
-      await batch.commit()
+      if (!emailVerified) throw usernameError('auth/email-not-verified', 'Verify your email before editing your profile.')
+      const username = normalizeUsername(updates.username ?? profile?.username ?? '')
+      if (!isValidUsername(username)) {
+        throw usernameError('username/invalid', 'Use a username with 3–100 letters, numbers, dots, underscores, or hyphens.')
+      }
+      const currentUsername = normalizeUsername(profile?.username || '')
+      if (username !== currentUsername && await publicUsernameIsTaken(username, user.uid)) {
+        throw usernameError('username/already-exists', 'That username is already taken. Please choose another.')
+      }
+      const nextProfile = makeProfileDocument(user, {
+        ...profile,
+        ...updates,
+        role: 'user',
+        username,
+      })
+      const nextClaimRef = doc(db, 'usernames', username)
+      const previousClaimRef = currentUsername && currentUsername !== username
+        ? doc(db, 'usernames', currentUsername)
+        : null
+      await runTransaction(db, async (transaction) => {
+        const nextClaim = await transaction.get(nextClaimRef)
+        const previousClaim = previousClaimRef ? await transaction.get(previousClaimRef) : null
+        if (nextClaim.exists() && nextClaim.data().uid !== user.uid) {
+          throw usernameError('username/already-exists', 'That username is already taken. Please choose another.')
+        }
+        if (!nextClaim.exists()) {
+          transaction.set(nextClaimRef, { uid: user.uid, createdAt: serverTimestamp() })
+        }
+        if (previousClaim?.exists() && previousClaim.data().uid === user.uid) {
+          transaction.delete(previousClaimRef)
+        }
+        transaction.set(doc(db, 'users', user.uid), nextProfile)
+        transaction.set(doc(db, 'publicProfiles', user.uid), publicProfileFrom(nextProfile))
+      })
       setProfile(nextProfile)
       return nextProfile
     },
-  }), [user, profile, loading])
+  }), [user, profile, emailVerified, registrationPending, loading])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

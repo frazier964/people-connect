@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:firebase": "firebase --config backend/firebase.json emulators:exec --project demo-people-connect --only auth,firestore,storage \"node firebase-smoke.mjs\""
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",

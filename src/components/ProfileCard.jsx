@@ -1,4 +1,4 @@
-import { ArrowUpRight, CalendarDays, Clock3, MapPin, Phone, Send, Sparkles } from 'lucide-react'
+import { ArrowUpRight, CalendarDays, Clock3, Mail, MapPin, Phone, Send, Sparkles } from 'lucide-react'
 
 function initials(name = '') {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?'
@@ -25,14 +25,22 @@ export default function ProfileCard({ profile, status, onConnect, onOpen }) {
       <div className="profile-identity">
         <h3>{profile.fullName || 'People Connect member'}</h3>
         <span className="username">@{profile.username || 'member'}</span>
+        {profile.profession && <span className="profile-account-detail">{profile.profession}</span>}
       </div>
-      <p className="profile-bio">{profile.bio || 'Open to meeting thoughtful people and growing together.'}</p>
+      {profile.bio && <p className="profile-bio">{profile.bio}</p>}
       <div className="profile-meta">
         {profile.location && <span><MapPin size={14} />{profile.location}</span>}
         {profile.phone && <a href={`tel:${profile.phone}`}><Phone size={14} />{profile.phone}</a>}
+        {profile.email && <a href={`mailto:${profile.email}`}><Mail size={14} />{profile.email}</a>}
         {profile.availability && <span><Clock3 size={14} />{profile.availability}</span>}
         {days.length > 0 && <span><CalendarDays size={14} />{days.join(', ')}{profile.preferredDays.length > 3 ? ' +' : ''}{profile.preferredTime ? ` · ${profile.preferredTime}` : ''}</span>}
       </div>
+      {profile.skills?.length > 0 && (
+        <div className="interest-list">
+          {profile.skills.slice(0, 3).map((skill) => <span className="interest-chip" key={skill}>{skill}</span>)}
+          {profile.skills.length > 3 && <span className="interest-chip more-chip">+{profile.skills.length - 3}</span>}
+        </div>
+      )}
       {profile.interests?.length > 0 && (
         <div className="interest-list">
           {profile.interests.slice(0, 4).map((interest) => <span className="interest-chip" key={interest}>{interest}</span>)}

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
-  ArrowDownUp, ArrowRight, Bell, BriefcaseBusiness, CalendarDays, Check, ChevronDown, ChevronRight,
-  Clock3, Compass, Filter, Globe2, Leaf, LoaderCircle, LogOut, MapPin, Phone, Plus, Search,
-  ShieldCheck, Sparkles, UsersRound, X,
+  ArrowDownUp, ArrowRight, Bell, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronRight, Clock3,
+  Compass, Filter, Globe2, Leaf, LoaderCircle, LogOut, Mail, MapPin, Phone, Plus, Search,
+  ShieldCheck, Sparkles, UserRound, UsersRound, X,
 } from 'lucide-react'
 import { useAuth } from './context/auth'
 import {
@@ -13,6 +13,7 @@ import {
 import AccountDashboard from './components/AccountDashboard'
 import AuthPage from './components/AuthPage'
 import ProfileCard from './components/ProfileCard'
+import PostFeed from './components/PostFeed'
 import './App.css'
 
 const EMPTY_ACCOUNT_STATE = {
@@ -177,7 +178,7 @@ function Sidebar({ profile, user, onAuthOpen }) {
           <>
             <button className="sidebar-nav-item" onClick={() => navigate('/account?tab=connections')} type="button"><UsersRound size={17} /> My connections</button>
             <button className="sidebar-nav-item" onClick={() => navigate('/account?tab=requests')} type="button"><Bell size={17} /> Requests</button>
-            <button className="sidebar-nav-item" onClick={() => navigate('/account?tab=profile')} type="button"><BriefcaseBusiness size={17} /> My profile</button>
+            <button className="sidebar-nav-item" onClick={() => navigate('/account?tab=profile')} type="button"><UserRound size={17} /> My profile</button>
           </>
         ) : (
           <button className="sidebar-nav-item" onClick={() => onAuthOpen('login')} type="button"><UsersRound size={17} /> My connections</button>
@@ -200,9 +201,16 @@ function ProfileDetail({ profile, onClose, onConnect, status }) {
           <div className="avatar avatar-detail">{profile.avatarUrl ? <img alt="" src={profile.avatarUrl} /> : <span>{initials}</span>}</div>
           <h2 id="detail-name">{profile.fullName}</h2><p className="username">@{profile.username}</p>
           {profile.bio && <p className="detail-bio">{profile.bio}</p>}
+          {(profile.profession || profile.skills?.length > 0) && (
+            <section className="detail-account-info">
+              {profile.profession && <strong>{profile.profession}</strong>}
+              {!!profile.skills?.length && <p><b>Skills</b> {profile.skills.join(', ')}</p>}
+            </section>
+          )}
           <div className="detail-facts">
             {profile.location && <span><MapPin size={16} />{profile.location}</span>}
             {profile.phone && <a href={`tel:${profile.phone}`}><span><Phone size={16} />{profile.phone}</span></a>}
+            {profile.email && <a href={`mailto:${profile.email}`}><span><Mail size={16} />{profile.email}</span></a>}
             {profile.availability && <span><Clock3 size={16} />{profile.availability}{profile.preferredTime ? ` · ${profile.preferredTime}` : ''}</span>}
           </div>
           {!!profile.interests?.length && <div className="interest-list detail-interests">{profile.interests.map((interest) => <span className="interest-chip" key={interest}>{interest}</span>)}</div>}
@@ -215,7 +223,7 @@ function ProfileDetail({ profile, onClose, onConnect, status }) {
   )
 }
 
-function Discover({ configured, user, requests, connections, onAuthOpen, notify, search, onSearchChange }) {
+function Discover({ configured, user, profile, requests, connections, onAuthOpen, notify, search, onSearchChange }) {
   const navigate = useNavigate()
   const [profiles, setProfiles] = useState([])
   const [cursor, setCursor] = useState(null)
@@ -271,11 +279,11 @@ function Discover({ configured, user, requests, connections, onAuthOpen, notify,
     const topic = interest.trim().toLowerCase()
     return profiles.filter((person) => {
       if (user?.uid === person.uid) return false
-      const searchable = `${person.fullName || ''} ${person.username || ''} ${person.bio || ''} ${(person.interests || []).join(' ')}`.toLowerCase()
+      const searchable = `${person.fullName || ''} ${person.username || ''} ${person.bio || ''} ${person.profession || ''} ${(person.skills || []).join(' ')} ${(person.interests || []).join(' ')}`.toLowerCase()
       if (term && !searchable.includes(term)) return false
       if (place && !(person.location || '').toLowerCase().includes(place)) return false
       if (topic && !(person.interests || []).some((tag) => tag.toLowerCase().includes(topic))) return false
-      if (availabilityOnly && !person.availability) return false
+      if (availabilityOnly && !person.availability && !person.preferredDays?.length && !person.preferredTime) return false
       if (joinedWithin !== 'all') {
         const joinedAt = person.createdAt?.toMillis?.() ?? new Date(person.createdAt).getTime()
         if (!Number.isFinite(joinedAt) || joinedAt > now || now - joinedAt > JOIN_WINDOWS_DAYS[joinedWithin] * 24 * 60 * 60 * 1000) return false
@@ -337,6 +345,7 @@ function Discover({ configured, user, requests, connections, onAuthOpen, notify,
           <span className="art-spark art-spark-one">✳</span><span className="art-spark art-spark-two">✦</span>
         </div>
       </section>
+      <PostFeed configured={configured} notify={notify} profile={profile} user={user} />
       <section className="discovery-tools" aria-label="Search and filter people">
         <label className="search-field">
           <Search size={19} />
@@ -413,10 +422,74 @@ function RightSidebar() {
   )
 }
 
+function VerificationPage({ email, notify, onCheck, onLogout, onResend }) {
+  const navigate = useNavigate()
+  const [checking, setChecking] = useState(false)
+  const [sending, setSending] = useState(false)
+
+  async function checkVerification() {
+    setChecking(true)
+    try {
+      if (await onCheck()) {
+        notify('Your email is verified. Welcome to People Connect.')
+        navigate('/account')
+      } else {
+        notify('Your email is not verified yet. Open the link in your inbox, then try again.', 'error')
+      }
+    } catch (error) {
+      notify(error.message || 'Unable to check email verification.', 'error')
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  async function resend() {
+    setSending(true)
+    try {
+      await onResend()
+      notify('A new verification link has been sent.')
+    } catch (error) {
+      notify(error.message || 'Unable to resend the verification email.', 'error')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  async function logout() {
+    try {
+      await onLogout()
+      navigate('/login')
+    } catch (error) {
+      notify(error.message || 'Unable to sign out.', 'error')
+    }
+  }
+
+  return (
+    <main className="verification-page">
+      <section className="verification-card">
+        <span className="verification-icon"><Mail size={24} /></span>
+        <p className="eyebrow">ONE LAST STEP</p>
+        <h1>Verify your email</h1>
+        <p className="verification-copy">We sent a confirmation link to <strong>{email || 'your email address'}</strong>. Verify it to unlock your People Connect account.</p>
+        <button className="button button-primary verification-action" disabled={checking} onClick={checkVerification} type="button">
+          {checking ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />} I’ve verified my email
+        </button>
+        <button className="button button-outline verification-action" disabled={sending} onClick={resend} type="button">
+          {sending ? <LoaderCircle className="spin" size={16} /> : <Mail size={16} />} Resend verification email
+        </button>
+        <button className="text-button verification-signout" onClick={logout} type="button"><LogOut size={15} /> Sign out</button>
+      </section>
+    </main>
+  )
+}
+
 const COPYRIGHT_YEAR = new Date().getFullYear()
 
 function AppLayout() {
-  const { user, profile, loading, configured, login, register, resetPassword } = useAuth()
+  const {
+    user, profile, emailVerified, registrationPending, loading, configured, login, register, resetPassword,
+    refreshAuthUser, resendVerification, logout,
+  } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
   const [searchValue, setSearchValue] = useState('')
@@ -443,7 +516,7 @@ function AppLayout() {
   }, [location.pathname, navigate])
 
   useEffect(() => {
-    if (!user) {
+    if (!user || !emailVerified) {
       return undefined
     }
     const unsubscribe = subscribeToRequests(user.uid, (next) => {
@@ -480,7 +553,7 @@ function AppLayout() {
       unsubscribeConnections()
       unsubscribeNotifications()
     }
-  }, [user, notify])
+  }, [user, emailVerified, notify])
 
   const currentAccountData = accountData.uid === user?.uid ? accountData : EMPTY_ACCOUNT_STATE
   const { requests, connections, notifications } = currentAccountData
@@ -500,7 +573,7 @@ function AppLayout() {
     return login(values.email, values.password)
   }
 
-  if (loading) {
+  if (loading || registrationPending) {
     return <main className="app-loading"><LoaderCircle className="spin" size={28} /><span>Getting things ready…</span></main>
   }
 
@@ -509,7 +582,23 @@ function AppLayout() {
     '/signup': 'register',
     '/forgot-password': 'forgot',
   }[location.pathname]
-  if (authPageMode && user) return <Navigate replace to="/account" />
+  if (user && !emailVerified && !registrationPending) {
+    return (
+      <div className="app-shell min-h-screen">
+        <VerificationPage
+          email={user.email}
+          notify={notify}
+          onCheck={refreshAuthUser}
+          onLogout={logout}
+          onResend={resendVerification}
+        />
+        <Toast dismiss={() => setToast(null)} toast={toast} />
+      </div>
+    )
+  }
+  if (location.pathname === '/verify-email' && !user) return <Navigate replace to="/login" />
+  if (location.pathname === '/verify-email' && user && emailVerified) return <Navigate replace to="/account" />
+  if (authPageMode && user && emailVerified) return <Navigate replace to="/account" />
   if (authPageMode) {
     return (
       <div className="app-shell min-h-screen">
@@ -534,8 +623,8 @@ function AppLayout() {
         <Sidebar onAuthOpen={showAuth} profile={profile} user={user} />
         <main className={`main-content ${location.pathname === '/account' ? 'account-main' : ''}`}>
           <Routes>
-            <Route element={<Discover configured={configured} connections={connections} notify={notify} onAuthOpen={showAuth} onSearchChange={updateDiscoverySearch} requests={requests} search={searchValue} user={user} />} path="/" />
-            <Route element={user ? <AccountDashboard connections={connections} notify={notify} profile={profile} requests={requests} /> : <Navigate replace to="/" />} path="/account" />
+            <Route element={<Discover configured={configured} connections={connections} notify={notify} onAuthOpen={showAuth} onSearchChange={updateDiscoverySearch} profile={profile} requests={requests} search={searchValue} user={user} />} path="/" />
+            <Route element={user && emailVerified ? <AccountDashboard connections={connections} notify={notify} profile={profile} requests={requests} /> : <Navigate replace to="/login" />} path="/account" />
             <Route element={<Navigate replace to="/" />} path="*" />
           </Routes>
         </main>

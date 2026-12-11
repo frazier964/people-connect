@@ -1,22 +1,28 @@
 export function publicProfileFrom(profile) {
-  return {
+  const publicProfile = {
     uid: profile.uid,
     fullName: profile.fullName,
     username: profile.username,
-    bio: profile.bio,
-    ...(profile.showPhone && profile.phone ? { phone: profile.phone } : {}),
-    location: profile.location,
-    ...(profile.showSchedule
-      ? {
-          availability: profile.availability,
-          preferredDays: profile.preferredDays,
-          preferredTime: profile.preferredTime,
-        }
-      : {}),
-    interests: profile.interests,
-    avatarUrl: profile.avatarUrl,
-    isPublic: profile.isPublic,
+    isPublic: profile.isPublic === true,
     createdAt: profile.createdAt,
     updatedAt: profile.updatedAt,
   }
+
+  if (publicProfile.isPublic) {
+    if (profile.showBio && profile.bio) publicProfile.bio = profile.bio
+    if (profile.showPhone && profile.phone) publicProfile.phone = profile.phone
+    if (profile.showEmail && profile.email) publicProfile.email = profile.email
+    if (profile.showLocation && profile.location) publicProfile.location = profile.location
+    if (profile.showProfession && profile.profession) publicProfile.profession = profile.profession
+    if (profile.showSkills && profile.skills?.length) publicProfile.skills = profile.skills
+    if (profile.showSchedule) {
+      if (profile.availability) publicProfile.availability = profile.availability
+      if (profile.preferredDays?.length) publicProfile.preferredDays = profile.preferredDays
+      if (profile.preferredTime) publicProfile.preferredTime = profile.preferredTime
+    }
+    if (profile.showInterests && profile.interests?.length) publicProfile.interests = profile.interests
+    if (profile.showAvatar && profile.avatarUrl) publicProfile.avatarUrl = profile.avatarUrl
+  }
+
+  return publicProfile
 }
