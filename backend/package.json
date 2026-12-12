@@ -1,0 +1,22 @@
+﻿{
+    "name":  "people-connect-backend",
+    "private":  true,
+    "version":  "1.0.0",
+    "scripts":  {
+                    "dev":  "nodemon src/server.js",
+                    "deploy":  "firebase deploy --project people-connect-dee79 --only firestore:rules,firestore:indexes,storage",
+                    "test":  "firebase emulators:exec --project demo-people-connect --only auth,firestore,storage \"node ../frontend/firebase-smoke.mjs\"",
+                    "start":  "node src/server.js",
+                    "dev:emulators":  "firebase emulators:start --project demo-people-connect --only auth,firestore,storage"
+                },
+    "devDependencies":  {
+                            "firebase-tools":  "^14.22.1",
+                            "nodemon":  "^3.1.14"
+                        },
+    "dependencies":  {
+                         "cors":  "^2.8.6",
+                         "dotenv":  "^18.0.10",
+                         "express":  "^5.3.0",
+                         "firebase-admin":  "^14.6.0"
+                     }
+}

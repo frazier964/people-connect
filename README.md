@@ -1,29 +1,34 @@
-# People Connect
+﻿# People Connect
 
 A responsive people-discovery app built with React, Vite, Tailwind CSS, and Firebase. Every member has one personal account. Public profile browsing reads only the privacy-filtered `publicProfiles` collection; private account details live in owner-only `users` documents. Public posts are readable by anyone, but only their authors can edit or delete them. There is no seeded or mock community data.
 
 ## Local setup
 
 1. Create a Firebase project and register a Web app.
-2. Enable **Email/Password** in Authentication, configure the verification-email template and authorized domains, create a Cloud Firestore database, and enable Firebase Storage.
-3. Copy `.env.example` to `.env.local` and add the Firebase Web app configuration values.
-4. Deploy the Firestore and Storage rules and the required Firestore indexes from the `backend` directory:
+2. Enable **Email/Password** in Authentication, configure the verification email template and authorized domains, create a Cloud Firestore database, and enable Firebase Storage.
+3. Copy `frontend/.env.example` to `frontend/.env.local` and add the Firebase Web app configuration values.
+4. In one terminal, install and start the frontend:
 
    ```sh
-   cd backend
-   firebase deploy --project people-connect-dee79 --only firestore:rules,firestore:indexes,storage
-   cd ..
-   ```
-
-5. Install dependencies and start Vite:
-
-   ```sh
+   cd frontend
    npm install
    npm run dev
    ```
 
-Firebase's web configuration is public client configuration, not an authorization boundary. Keep access control in the deployed Firebase rules. Configure Firebase Authentication email templates and your authorized domains before launch.
+5. Set up and start the backend API in a second terminal:
 
+   ```sh
+   cd backend
+   npm install
+   copy .env.example .env
+   npm run dev
+   ```
+
+   The API listens on port 5000 and reports logs in this terminal. For Firebase backed routes, put a service account JSON file in `backend/` and set `FIREBASE_SERVICE_ACCOUNT_PATH=./serviceAccountKey.json` in `backend/.env`, or configure Application Default Credentials. The server can start without credentials, but Firebase protected routes need them.
+
+   To run local Firebase emulators instead, use `npm run dev:emulators` from `backend/`. The emulator smoke checks run with `npm test` there. Deploy production rules and indexes with `npm run deploy`.
+
+Firebase's web configuration is public client configuration, not an authorization boundary. Keep access control in the deployed Firebase rules. Configure Firebase Authentication email templates and your authorized domains before launch.
 ## Features
 
 - Public profile discovery with search, location/interest filters, availability filtering, newest-first ordering, and cursor pagination.
@@ -44,12 +49,11 @@ Firebase's web configuration is public client configuration, not an authorizatio
 - `notifications/{notificationId}`: readable by the recipient and created only alongside a matching request or acceptance.
 - `profilePictures/{uid}/avatar`: each verified user can upload or replace only their own image, limited to image content types and 5 MB.
 
-The Firebase CLI configuration, rules, and indexes are in `backend/`. Deploy them from that directory. The browser Firebase initializer (`src/firebase/firebase.js`) and `.env.local` remain at the repository root/frontend boundary because Vite needs them to connect to Firebase. Firestore records and uploaded images live in Firebase Cloud, not in this repository. Do not launch publicly before verifying rules against your Firebase project and configuring production Authentication domains.
+The Express API, API routes, Firebase Admin setup, CLI configuration, rules, indexes, and backend dependencies are in `backend/`. Frontend code, assets, and frontend dependencies are in `frontend/`. Run `npm run dev` in `frontend/` for Vite and in `backend/` for the API. Run `npm run dev:emulators` in `backend/` to start local Firebase emulators. Firestore records and uploaded images live in Firebase Cloud, not in this repository. Do not launch publicly before verifying rules against your Firebase project and configuring production Authentication domains.
 
 ## Commands
 
-- `npm run dev` — local development server
-- `npm run build` — production build
-- `npm run lint` — Oxlint
-- `npm run preview` — preview the production build
-- `npm run test:firebase` — exercise registration, verification, profile privacy, image upload, posts, and password reset against local Firebase emulators
+- In `frontend/`: `npm run dev`, `npm run build`, `npm run lint`, `npm run preview`, `npm run test:firebase`
+- In `backend/`: `npm run dev` starts the Express API; `npm run dev:emulators` starts Auth, Firestore, and Storage emulators; `npm run deploy` deploys rules and indexes; `npm test` runs emulator smoke checks
+
+
