@@ -6,8 +6,8 @@ import {
   signOut,
 } from 'firebase/auth'
 import {
-  addDoc, collection, connectFirestoreEmulator, doc, getDoc, getFirestore, runTransaction,
-  serverTimestamp, updateDoc,
+  addDoc, collection, connectFirestoreEmulator, deleteDoc, doc, getCountFromServer, getDoc, getFirestore, runTransaction,
+  serverTimestamp, setDoc, updateDoc,
 } from 'firebase/firestore'
 import { connectStorageEmulator, getDownloadURL, getStorage, ref, uploadBytes } from 'firebase/storage'
 import { publicProfileFrom } from './src/lib/profiles.js'
@@ -193,6 +193,51 @@ async function main() {
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   })
+  const postMediaPath = `postMedia/${first.user.uid}/${ownPost.id}/0_smoke.png`
+  const postAttachments = []
+  for (let index = 0; index < 5; index += 1) {
+    const mediaPath = `postMedia/${first.user.uid}/${ownPost.id}/${index}_smoke.png`
+    const mediaUpload = await uploadBytes(
+      ref(storage, mediaPath),
+      new Uint8Array([137, 80, 78, 71]),
+      { contentType: 'image/png' },
+    )
+    postAttachments.push({
+      name: 'smoke.png',
+      path: mediaPath,
+      type: 'image',
+      url: await getDownloadURL(mediaUpload.ref),
+    })
+  }
+  await updateDoc(ownPost, {
+    attachments: postAttachments,
+    updatedAt: serverTimestamp(),
+  })
+  assert.equal((await getDoc(ownPost)).data().attachments.length, 5)
+  const reactionRef = doc(db, 'posts', ownPost.id, 'reactions', first.user.uid)
+  await setDoc(reactionRef, { userId: first.user.uid, type: 'like', createdAt: serverTimestamp() })
+  assert.equal((await getDoc(reactionRef)).exists(), true)
+  await expectDenied(
+    () => setDoc(reactionRef, { userId: first.user.uid, type: 'like', createdAt: serverTimestamp() }),
+    'duplicate reaction update',
+  )
+  const commentRef = doc(collection(db, 'posts', ownPost.id, 'comments'))
+  await setDoc(commentRef, {
+    authorId: first.user.uid,
+    authorName: 'Emulator Member',
+    authorUsername: initialProfile.username,
+    authorAvatarUrl: '',
+    content: 'A verified comment',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  })
+  assert.equal((await getCountFromServer(collection(db, 'posts', ownPost.id, 'comments'))).data().count, 1)
+  await updateDoc(commentRef, { content: 'Edited comment', updatedAt: serverTimestamp() })
+  const savedPostRef = doc(db, 'users', first.user.uid, 'savedPosts', ownPost.id)
+  await setDoc(savedPostRef, { postId: ownPost.id, savedAt: serverTimestamp() })
+  const reportRef = doc(db, 'postReports', `${ownPost.id}_${first.user.uid}`)
+  await setDoc(reportRef, { postId: ownPost.id, reporterId: first.user.uid, reason: 'Test report', createdAt: serverTimestamp() })
+  await expectDenied(() => getDoc(reportRef), 'private post report read')
   await updateDoc(ownPost, { content: 'Edited by the author', updatedAt: serverTimestamp() })
 
   await sendPasswordResetEmail(auth, firstEmail)
@@ -206,13 +251,31 @@ async function main() {
   const second = await createUserWithEmailAndPassword(auth, secondEmail, firstPassword)
   await verifyEmail(second.user)
   assert.equal((await getDoc(ownPost)).data().content, 'Edited by the author')
+  const secondReactionRef = doc(db, 'posts', ownPost.id, 'reactions', second.user.uid)
+  await setDoc(secondReactionRef, { userId: second.user.uid, type: 'like', createdAt: serverTimestamp() })
+  assert.equal((await getCountFromServer(collection(db, 'posts', ownPost.id, 'reactions'))).data().count, 2)
   await expectDenied(
     () => updateDoc(ownPost, { content: 'Edited by another member', updatedAt: serverTimestamp() }),
     'non-owner post edit',
   )
+  await expectDenied(
+    () => uploadBytes(ref(storage, postMediaPath), new Uint8Array([1, 2, 3]), { contentType: 'image/png' }),
+    'non-owner post media upload',
+    'storage/unauthorized',
+  )
+  await expectDenied(
+    () => updateDoc(commentRef, { content: 'Edited by another member', updatedAt: serverTimestamp() }),
+    'non-owner comment edit',
+  )
 
   await signOut(auth)
-  console.log('Firebase emulator smoke tests passed: registration, verification, login, profile publishing/privacy, photo upload, post creation/edit permissions, and password reset.')
+  await signInWithEmailAndPassword(auth, firstEmail, firstPassword)
+  await deleteDoc(commentRef)
+  await deleteDoc(secondReactionRef)
+  assert.equal((await getDoc(commentRef)).exists(), false)
+  assert.equal((await getDoc(secondReactionRef)).exists(), false)
+  await deleteDoc(savedPostRef)
+  console.log('Firebase emulator smoke tests passed: registration, verification, profile privacy, profile/post media uploads, post reactions, comments, saved posts, private reports, ownership rules, and password reset.')
   await deleteApp(app)
 }
 

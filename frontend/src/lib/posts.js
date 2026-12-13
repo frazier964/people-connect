@@ -1,10 +1,20 @@
 import {
-  addDoc, collection, deleteDoc, doc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp,
-  startAfter, updateDoc,
+  collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, limit, onSnapshot, orderBy,
+  query, runTransaction, serverTimestamp, setDoc, startAfter, updateDoc, writeBatch,
 } from 'firebase/firestore'
-import { db } from '../firebase/firebase'
+import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage'
+import { db, storage } from '../firebase/firebase'
 
 const POST_LIMIT = 30
+export const MAX_POST_MEDIA = 5
+export const MAX_IMAGE_SIZE = 10 * 1024 * 1024
+export const MAX_VIDEO_SIZE = 50 * 1024 * 1024
+const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
+const VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime'])
+
+function safeFileName(name) {
+  return name.normalize('NFKD').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120) || 'attachment'
+}
 
 function pageFromSnapshot(snapshot) {
   return {
@@ -32,13 +42,128 @@ export async function fetchMorePosts(cursor) {
   return pageFromSnapshot(snapshot)
 }
 
-export async function createPost(profile, content) {
+export async function createPost(profile, content, files = []) {
   const text = content.trim()
-  if (!text || text.length > 2000) throw new Error('Posts must contain between 1 and 2,000 characters.')
+  if (text.length > 2000) throw new Error('Posts can be up to 2,000 characters.')
+  if (!text && !files.length) throw new Error('Write something or attach a photo or video before posting.')
+  if (files.length > MAX_POST_MEDIA) throw new Error(`Choose up to ${MAX_POST_MEDIA} photos or videos per post.`)
   if (!profile?.uid || !profile.fullName || !profile.username) {
     throw new Error('Complete your name and username before posting.')
   }
-  await addDoc(collection(db, 'posts'), {
+  for (const file of files) {
+    const image = IMAGE_TYPES.has(file.type)
+    const video = VIDEO_TYPES.has(file.type)
+    const maxSize = image ? MAX_IMAGE_SIZE : MAX_VIDEO_SIZE
+    if (!image && !video) throw new Error(`${file.name} is not a supported photo or video.`)
+    if (file.size > maxSize) {
+      throw new Error(image ? `${file.name} is too large. Photos must be 10 MB or smaller.` : `${file.name} is too large. Videos must be 50 MB or smaller.`)
+    }
+  }
+
+  const postRef = doc(collection(db, 'posts'))
+  const uploadedPaths = []
+  try {
+    const attachments = []
+    for (const [index, file] of files.entries()) {
+      const isImage = IMAGE_TYPES.has(file.type)
+      const path = `postMedia/${profile.uid}/${postRef.id}/${index}_${safeFileName(file.name)}`
+      const objectRef = ref(storage, path)
+      await uploadBytes(objectRef, file, { contentType: file.type })
+      uploadedPaths.push(path)
+      attachments.push({
+        name: file.name.slice(0, 120),
+        path,
+        type: isImage ? 'image' : 'video',
+        url: await getDownloadURL(objectRef),
+      })
+    }
+
+    await setDoc(postRef, {
+      authorId: profile.uid,
+      authorName: profile.fullName,
+      authorUsername: profile.username,
+      authorAvatarUrl: profile.showAvatar ? profile.avatarUrl || '' : '',
+      content: text,
+      attachments,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  } catch (error) {
+    await Promise.allSettled(uploadedPaths.map((path) => deleteObject(ref(storage, path))))
+    throw error
+  }
+}
+
+export async function editPost(postId, content) {
+  const text = content.trim()
+  if (text.length > 2000) throw new Error('Posts can be up to 2,000 characters.')
+  if (!text) {
+    const snapshot = await getDoc(doc(db, 'posts', postId))
+    if (!snapshot.data()?.attachments?.length) throw new Error('Add text or attach media before saving.')
+  }
+  await updateDoc(doc(db, 'posts', postId), {
+    content: text,
+    updatedAt: serverTimestamp(),
+  })
+}
+
+export async function removePost(postId) {
+  const postRef = doc(db, 'posts', postId)
+  const snapshot = await getDoc(postRef)
+  const paths = snapshot.data()?.attachments?.map((attachment) => attachment.path).filter(Boolean) || []
+  const [comments, reactions] = await Promise.all([
+    getDocs(collection(db, 'posts', postId, 'comments')),
+    getDocs(collection(db, 'posts', postId, 'reactions')),
+  ])
+  const relatedDocs = [...comments.docs, ...reactions.docs]
+  for (let index = 0; index < relatedDocs.length; index += 450) {
+    const batch = writeBatch(db)
+    relatedDocs.slice(index, index + 450).forEach((item) => batch.delete(item.ref))
+    await batch.commit()
+  }
+  await deleteDoc(postRef)
+  await Promise.allSettled(paths.map((path) => deleteObject(ref(storage, path))))
+}
+
+export async function getPostEngagementCounts(postId) {
+  const [reactions, comments] = await Promise.all([
+    getCountFromServer(collection(db, 'posts', postId, 'reactions')),
+    getCountFromServer(collection(db, 'posts', postId, 'comments')),
+  ])
+  return { reactions: reactions.data().count, comments: comments.data().count }
+}
+
+export function subscribeToUserReaction(postId, userId, onChange) {
+  if (!userId) return () => {}
+  return onSnapshot(doc(db, 'posts', postId, 'reactions', userId), (snapshot) => onChange(snapshot.exists()))
+}
+
+export async function togglePostLike(postId, userId) {
+  if (!userId) throw new Error('Sign in to like a post.')
+  const reactionRef = doc(db, 'posts', postId, 'reactions', userId)
+  return runTransaction(db, async (transaction) => {
+    const reaction = await transaction.get(reactionRef)
+    if (reaction.exists()) {
+      transaction.delete(reactionRef)
+      return false
+    }
+    transaction.set(reactionRef, { userId, type: 'like', createdAt: serverTimestamp() })
+    return true
+  })
+}
+
+export function subscribeToComments(postId, onChange, onError) {
+  const commentsQuery = query(collection(db, 'posts', postId, 'comments'), orderBy('createdAt', 'desc'), limit(50))
+  return onSnapshot(commentsQuery, (snapshot) => {
+    onChange(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })).reverse())
+  }, onError)
+}
+
+export async function createComment(postId, profile, content) {
+  const text = content.trim()
+  if (!text || text.length > 1000) throw new Error('Comments must be between 1 and 1,000 characters.')
+  if (!profile?.uid || !profile.fullName || !profile.username) throw new Error('Complete your profile before commenting.')
+  await setDoc(doc(collection(db, 'posts', postId, 'comments')), {
     authorId: profile.uid,
     authorName: profile.fullName,
     authorUsername: profile.username,
@@ -49,15 +174,42 @@ export async function createPost(profile, content) {
   })
 }
 
-export async function editPost(postId, content) {
+export async function editComment(postId, commentId, content) {
   const text = content.trim()
-  if (!text || text.length > 2000) throw new Error('Posts must contain between 1 and 2,000 characters.')
-  await updateDoc(doc(db, 'posts', postId), {
-    content: text,
-    updatedAt: serverTimestamp(),
+  if (!text || text.length > 1000) throw new Error('Comments must be between 1 and 1,000 characters.')
+  await updateDoc(doc(db, 'posts', postId, 'comments', commentId), { content: text, updatedAt: serverTimestamp() })
+}
+
+export async function removeComment(postId, commentId) {
+  await deleteDoc(doc(db, 'posts', postId, 'comments', commentId))
+}
+
+export function subscribeToSavedPost(userId, postId, onChange) {
+  if (!userId) return () => {}
+  return onSnapshot(doc(db, 'users', userId, 'savedPosts', postId), (snapshot) => onChange(snapshot.exists()))
+}
+
+export async function toggleSavedPost(userId, postId) {
+  if (!userId) throw new Error('Sign in to save a post.')
+  const savedRef = doc(db, 'users', userId, 'savedPosts', postId)
+  return runTransaction(db, async (transaction) => {
+    const saved = await transaction.get(savedRef)
+    if (saved.exists()) {
+      transaction.delete(savedRef)
+      return false
+    }
+    transaction.set(savedRef, { postId, savedAt: serverTimestamp() })
+    return true
   })
 }
 
-export async function removePost(postId) {
-  await deleteDoc(doc(db, 'posts', postId))
+export async function reportPost(postId, userId, reason) {
+  const text = reason.trim()
+  if (!text || text.length > 500) throw new Error('Add a short reason for the report.')
+  await setDoc(doc(db, 'postReports', `${postId}_${userId}`), {
+    postId,
+    reporterId: userId,
+    reason: text,
+    createdAt: serverTimestamp(),
+  })
 }

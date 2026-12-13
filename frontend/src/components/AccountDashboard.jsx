@@ -39,9 +39,8 @@ function ProfileAvatar({ profile, large = false }) {
   )
 }
 
-function ProfileEditor({ profile, notify }) {
-  const { saveProfile } = useAuth()
-  const [form, setForm] = useState(() => ({
+function profileFormFrom(profile) {
+  return {
     fullName: profile?.fullName || '',
     username: profile?.username || '',
     bio: profile?.bio || '',
@@ -63,12 +62,25 @@ function ProfileEditor({ profile, notify }) {
     showInterests: profile?.showInterests === true,
     showAvatar: profile?.showAvatar === true,
     isPublic: profile?.isPublic === true,
-  }))
+  }
+}
+
+function ProfileEditor({ profile, notify }) {
+  const { saveProfile } = useAuth()
+  const [form, setForm] = useState(() => profileFormFrom(profile))
+  const [formProfile, setFormProfile] = useState(profile)
+  const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
 
+  if (formProfile !== profile && !dirty) {
+    setFormProfile(profile)
+    setForm(profileFormFrom(profile))
+  }
+
   function update(event) {
     const { name, value, type, checked } = event.target
+    setDirty(true)
     setForm((current) => ({ ...current, [name]: type === 'checkbox' ? checked : value }))
   }
 
@@ -105,8 +117,7 @@ function ProfileEditor({ profile, notify }) {
       const imageRef = ref(storage, `profilePictures/${auth.currentUser.uid}/avatar`)
       await uploadBytes(imageRef, file, { contentType: file.type })
       const avatarUrl = await getDownloadURL(imageRef)
-      const next = await saveProfile(getProfileUpdates({ avatarUrl }))
-      setForm((current) => ({ ...current, avatarUrl: next.avatarUrl }))
+      await saveProfile({ avatarUrl })
       notify('Profile photo updated.')
     } catch (error) {
       notify(error.message || 'Unable to upload that image.', 'error')
@@ -128,7 +139,9 @@ function ProfileEditor({ profile, notify }) {
     }
     setSaving(true)
     try {
-      await saveProfile(getProfileUpdates())
+      const nextProfile = await saveProfile(getProfileUpdates())
+      setForm(profileFormFrom(nextProfile))
+      setDirty(false)
       notify('Your profile has been saved.')
     } catch (error) {
       notify(error.message || 'Unable to save your profile.', 'error')
@@ -138,6 +151,7 @@ function ProfileEditor({ profile, notify }) {
   }
 
   function toggleDay(day) {
+    setDirty(true)
     setForm((current) => ({
       ...current,
       preferredDays: current.preferredDays.includes(day)
@@ -337,6 +351,13 @@ function AccountSettings({ profile, notify }) {
         getDocs(query(collection(db, 'notifications'), where('senderId', '==', uid))),
         getDocs(query(collection(db, 'posts'), where('authorId', '==', uid))),
       ])
+      const [postChildren, savedPostSnapshot] = await Promise.all([
+        Promise.all(postSnapshot.docs.flatMap((post) => [
+          getDocs(collection(db, 'posts', post.id, 'comments')),
+          getDocs(collection(db, 'posts', post.id, 'reactions')),
+        ])),
+        getDocs(collection(db, 'users', uid, 'savedPosts')),
+      ])
       const username = normalizeUsername(profile?.username || '')
       const usernameRef = username ? doc(db, 'usernames', username) : null
       const usernameClaim = usernameRef ? await getDoc(usernameRef) : null
@@ -346,6 +367,8 @@ function AccountSettings({ profile, notify }) {
         ...connectionSnapshot.docs.map((item) => item.ref),
         ...receivedNotificationSnapshot.docs.map((item) => item.ref),
         ...sentNotificationSnapshot.docs.map((item) => item.ref),
+        ...postChildren.flatMap((snapshot) => snapshot.docs.map((item) => item.ref)),
+        ...savedPostSnapshot.docs.map((item) => item.ref),
         ...postSnapshot.docs.map((item) => item.ref),
         ...(usernameClaim?.exists() && usernameClaim.data().uid === uid ? [usernameRef] : []),
         doc(db, 'users', uid),
@@ -358,6 +381,13 @@ function AccountSettings({ profile, notify }) {
           if (error.code !== 'storage/object-not-found') throw error
         }
       }
+      const postMediaPaths = postSnapshot.docs.flatMap((post) => post.data().attachments || [])
+        .map((attachment) => attachment.path)
+        .filter(Boolean)
+      const mediaCleanup = await Promise.allSettled(postMediaPaths.map((path) => deleteObject(ref(storage, path))))
+      const mediaCleanupError = mediaCleanup.find((result) => result.status === 'rejected'
+        && result.reason?.code !== 'storage/object-not-found')
+      if (mediaCleanupError) throw mediaCleanupError.reason
       for (let index = 0; index < deleteRefs.length; index += 450) {
         const batch = writeBatch(db)
         deleteRefs.slice(index, index + 450).forEach((item) => batch.delete(item))
