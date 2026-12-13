@@ -4,6 +4,7 @@ import {
   ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, Leaf, LoaderCircle, LockKeyhole,
 } from 'lucide-react'
 import { isValidUsername, normalizeUsername } from '../lib/profileValues'
+import { firebaseSetupMessage } from '../firebase/firebase'
 
 const COPYRIGHT_YEAR = new Date().getFullYear()
 const INITIAL_FORM = {
@@ -37,7 +38,7 @@ export default function AuthPage({ configured, mode, onSubmit, notify }) {
     event.preventDefault()
     setSubmissionError('')
     if (!configured) {
-      notify('Firebase is not configured. Check the frontend .env.local settings.', 'error')
+      notify(firebaseSetupMessage, 'error')
       return
     }
 
@@ -139,7 +140,7 @@ export default function AuthPage({ configured, mode, onSubmit, notify }) {
             {!configured && (
               <div className="config-notice">
                 <strong>Firebase setup needed</strong>
-                <span>Check the Firebase values in the frontend .env.local file.</span>
+                <span>{firebaseSetupMessage}</span>
               </div>
             )}
             {!isForgot && (
@@ -198,7 +199,7 @@ export default function AuthPage({ configured, mode, onSubmit, notify }) {
               )}
               {mode === 'login' && <Link className="text-button forgot-link" to="/forgot-password">Forgot password?</Link>}
               {submissionError && <p className="auth-error-notice" role="alert">{submissionError}</p>}
-              <button className="button button-primary auth-submit" disabled={busy} type="submit">
+              <button className="button button-primary auth-submit" disabled={busy || !configured} type="submit">
                 {busy ? <LoaderCircle className="spin" size={18} /> : isForgot ? 'Send reset link' : isRegister ? 'Create my account' : 'Sign in'}
                 {!busy && !isForgot && <ArrowRight size={15} />}
               </button>

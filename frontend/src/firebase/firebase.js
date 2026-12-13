@@ -13,6 +13,9 @@ const firebaseConfig = {
 }
 
 export const isFirebaseConfigured = Object.values(firebaseConfig).every(Boolean)
+export const firebaseSetupMessage = import.meta.env.PROD
+  ? 'Sign-in is unavailable because this Vercel deployment is missing Firebase settings. Add all six VITE_FIREBASE_* values under Vercel Project Settings → Environment Variables for Production, then redeploy.'
+  : 'Firebase is not configured for local development. Copy frontend/.env.example to frontend/.env.local and add the Firebase web app settings.'
 export const app = isFirebaseConfigured
   ? getApps().length ? getApp() : initializeApp(firebaseConfig)
   : null

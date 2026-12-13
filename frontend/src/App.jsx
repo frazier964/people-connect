@@ -6,6 +6,7 @@ import {
   ShieldCheck, Sparkles, UserRound, UsersRound, X,
 } from 'lucide-react'
 import { useAuth } from './context/auth'
+import { firebaseSetupMessage } from './firebase/firebase'
 import {
   fetchPublicProfiles, markNotificationsRead, sendConnectionRequest,
   subscribeToConnections, subscribeToNotifications, subscribeToRequests,
@@ -374,7 +375,7 @@ function Discover({ configured, user, profile, requests, connections, onAuthOpen
           <span className="sort-menu"><ArrowDownUp size={15} /> Newest first <ChevronDown size={14} /></span>
         </div>
         {!configured ? (
-          <div className="state-card"><div className="state-icon"><Globe2 size={21} /></div><h3>Firebase setup needed</h3><p>Firebase is not configured. Copy .env.example to .env.local and add your Firebase web app settings.</p></div>
+          <div className="state-card"><div className="state-icon"><Globe2 size={21} /></div><h3>Firebase setup needed</h3><p>{firebaseSetupMessage}</p></div>
         ) : loadError ? (
           <div className="state-card"><div className="state-icon"><Globe2 size={21} /></div><h3>Something got in the way</h3><p>{loadError}</p><button className="button button-outline" onClick={loadFirstPage} type="button">Try again</button></div>
         ) : loading ? (
