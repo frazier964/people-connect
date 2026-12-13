@@ -50,7 +50,34 @@ export async function fetchPublicProfiles(cursor = null) {
     limit(PAGE_SIZE),
   ]
   if (cursor) constraints.splice(2, 0, startAfter(cursor))
-  const snapshot = await getServerSnapshot(query(collection(db, 'publicProfiles'), ...constraints))
+  let snapshot
+  try {
+    snapshot = await getServerSnapshot(query(collection(db, 'publicProfiles'), ...constraints))
+  } catch (error) {
+    const indexStillBuilding = error.code === 'failed-precondition'
+      && /index/i.test(error.message || '')
+    if (!indexStillBuilding) throw error
+
+    // The composite isPublic + createdAt index can take a while to build.
+    // Keep discovery available with the automatic isPublic single-field index
+    // until Firestore can serve the normally ordered query.
+    const publicSnapshot = await getServerSnapshot(query(
+      collection(db, 'publicProfiles'),
+      where('isPublic', '==', true),
+    ))
+    const orderedDocs = [...publicSnapshot.docs].sort((left, right) => {
+      const leftCreatedAt = left.data().createdAt?.toMillis?.() || 0
+      const rightCreatedAt = right.data().createdAt?.toMillis?.() || 0
+      return rightCreatedAt - leftCreatedAt
+    })
+    const cursorIndex = cursor ? orderedDocs.findIndex((item) => item.id === cursor.id) : -1
+    const pageDocs = orderedDocs.slice(cursorIndex + 1, cursorIndex + 1 + PAGE_SIZE)
+    return {
+      profiles: pageDocs.map((item) => ({ id: item.id, ...item.data() })),
+      cursor: pageDocs.at(-1) || null,
+      hasMore: cursorIndex + 1 + PAGE_SIZE < orderedDocs.length,
+    }
+  }
   return {
     profiles: snapshot.docs.map((item) => ({ id: item.id, ...item.data() })),
     cursor: snapshot.docs.at(-1) || null,

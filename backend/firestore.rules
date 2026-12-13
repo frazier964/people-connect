@@ -86,6 +86,7 @@ service cloud.firestore {
 
     function validPublicProfile(userId) {
       let userPath = /databases/$(database)/documents/users/$(userId);
+      let nextUser = getAfter(userPath).data;
       return request.resource.data.keys().hasOnly([
           'uid', 'fullName', 'username', 'bio', 'phone', 'email', 'location', 'profession',
           'skills', 'availability', 'preferredDays', 'preferredTime', 'interests', 'avatarUrl',
@@ -100,10 +101,10 @@ service cloud.firestore {
         && request.resource.data.createdAt is timestamp
         && request.resource.data.updatedAt == request.time
         && existsAfter(userPath)
-        && getAfter(userPath).data.fullName == request.resource.data.fullName
-        && getAfter(userPath).data.username == request.resource.data.username
-        && getAfter(userPath).data.isPublic == request.resource.data.isPublic
-        && getAfter(userPath).data.createdAt == request.resource.data.createdAt
+        && nextUser.fullName == request.resource.data.fullName
+        && nextUser.username == request.resource.data.username
+        && nextUser.isPublic == request.resource.data.isPublic
+        && nextUser.createdAt == request.resource.data.createdAt
         && hasUsernameClaim(userId, request.resource.data.username)
         && (request.resource.data.isPublic
           || !request.resource.data.keys().hasAny([
@@ -111,38 +112,38 @@ service cloud.firestore {
             'preferredDays', 'preferredTime', 'interests', 'avatarUrl'
           ]))
         && (!request.resource.data.keys().hasAny(['bio'])
-          || (getAfter(userPath).data.showBio == true
-            && request.resource.data.bio == getAfter(userPath).data.bio))
+          || (nextUser.showBio == true
+            && request.resource.data.bio == nextUser.bio))
         && (!request.resource.data.keys().hasAny(['phone'])
-          || (getAfter(userPath).data.showPhone == true
-            && request.resource.data.phone == getAfter(userPath).data.phone))
+          || (nextUser.showPhone == true
+            && request.resource.data.phone == nextUser.phone))
         && (!request.resource.data.keys().hasAny(['email'])
-          || (getAfter(userPath).data.showEmail == true
-            && request.resource.data.email == getAfter(userPath).data.email))
+          || (nextUser.showEmail == true
+            && request.resource.data.email == nextUser.email))
         && (!request.resource.data.keys().hasAny(['location'])
-          || (getAfter(userPath).data.showLocation == true
-            && request.resource.data.location == getAfter(userPath).data.location))
+          || (nextUser.showLocation == true
+            && request.resource.data.location == nextUser.location))
         && (!request.resource.data.keys().hasAny(['profession'])
-          || (getAfter(userPath).data.showProfession == true
-            && request.resource.data.profession == getAfter(userPath).data.profession))
+          || (nextUser.showProfession == true
+            && request.resource.data.profession == nextUser.profession))
         && (!request.resource.data.keys().hasAny(['skills'])
-          || (getAfter(userPath).data.showSkills == true
-            && request.resource.data.skills == getAfter(userPath).data.skills))
+          || (nextUser.showSkills == true
+            && request.resource.data.skills == nextUser.skills))
         && (!request.resource.data.keys().hasAny(['availability'])
-          || (getAfter(userPath).data.showSchedule == true
-            && request.resource.data.availability == getAfter(userPath).data.availability))
+          || (nextUser.showSchedule == true
+            && request.resource.data.availability == nextUser.availability))
         && (!request.resource.data.keys().hasAny(['preferredDays'])
-          || (getAfter(userPath).data.showSchedule == true
-            && request.resource.data.preferredDays == getAfter(userPath).data.preferredDays))
+          || (nextUser.showSchedule == true
+            && request.resource.data.preferredDays == nextUser.preferredDays))
         && (!request.resource.data.keys().hasAny(['preferredTime'])
-          || (getAfter(userPath).data.showSchedule == true
-            && request.resource.data.preferredTime == getAfter(userPath).data.preferredTime))
+          || (nextUser.showSchedule == true
+            && request.resource.data.preferredTime == nextUser.preferredTime))
         && (!request.resource.data.keys().hasAny(['interests'])
-          || (getAfter(userPath).data.showInterests == true
-            && request.resource.data.interests == getAfter(userPath).data.interests))
+          || (nextUser.showInterests == true
+            && request.resource.data.interests == nextUser.interests))
         && (!request.resource.data.keys().hasAny(['avatarUrl'])
-          || (getAfter(userPath).data.showAvatar == true
-            && request.resource.data.avatarUrl == getAfter(userPath).data.avatarUrl));
+          || (nextUser.showAvatar == true
+            && request.resource.data.avatarUrl == nextUser.avatarUrl));
     }
 
     function isParticipant(data) {
@@ -334,6 +335,16 @@ service cloud.firestore {
       }
     }
 
+    // Collection group queries used during account cleanup need a recursive
+    // match; the nested matches above only cover reads through a post path.
+    match /{path=**}/reactions/{reactionId} {
+      allow read: if true;
+    }
+
+    match /{path=**}/comments/{commentId} {
+      allow read: if true;
+    }
+
     match /users/{userId}/savedPosts/{postId} {
       allow read, delete: if verifiedUser() && request.auth.uid == userId;
       allow create: if verifiedUser()
@@ -355,7 +366,11 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && reportId == request.resource.data.postId + '_' + request.auth.uid
         && exists(/databases/$(database)/documents/posts/$(request.resource.data.postId));
-      allow read, update, delete: if false;
+      allow get: if verifiedUser()
+        && (resource == null || resource.data.reporterId == request.auth.uid);
+      allow list, delete: if verifiedUser()
+        && resource.data.reporterId == request.auth.uid;
+      allow update: if false;
     }
 
     match /connectionRequests/{requestId} {
@@ -444,7 +459,8 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/connectionRequests/$(request.resource.data.requestId)).data.status == 'accepted'
           )
         );
-      allow delete: if verifiedUser() && resource.data.recipientId == request.auth.uid;
+      allow delete: if verifiedUser()
+        && (resource.data.recipientId == request.auth.uid || resource.data.senderId == request.auth.uid);
     }
   }
 }

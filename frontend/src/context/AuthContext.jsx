@@ -13,7 +13,7 @@ import {
   updateProfile,
 } from 'firebase/auth'
 import {
-  collection, doc, getDoc, getDocs, limit, query, runTransaction, serverTimestamp, where,
+  collection, doc, getDoc, getDocs, limit, onSnapshot, query, runTransaction, serverTimestamp, where,
 } from 'firebase/firestore'
 import { auth, db, isFirebaseConfigured } from '../firebase/firebase'
 import { AuthContext } from './auth'
@@ -81,8 +81,11 @@ export function AuthProvider({ children }) {
     if (!auth) return undefined
 
     let profileLoadSequence = 0
-    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+    let unsubscribeProfile = null
+    const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
       const currentSequence = ++profileLoadSequence
+      unsubscribeProfile?.()
+      unsubscribeProfile = null
       setUser(currentUser)
       setEmailVerified(currentUser?.emailVerified === true)
       if (!currentUser) {
@@ -92,21 +95,21 @@ export function AuthProvider({ children }) {
       }
 
       setLoading(true)
-      try {
-        const profileSnapshot = await getDoc(doc(db, 'users', currentUser.uid))
-        if (currentSequence === profileLoadSequence) {
-          setProfile(profileSnapshot.exists() ? profileSnapshot.data() : null)
-        }
-      } catch (error) {
+      unsubscribeProfile = onSnapshot(doc(db, 'users', currentUser.uid), (profileSnapshot) => {
+        if (currentSequence !== profileLoadSequence) return
+        setProfile(profileSnapshot.exists() ? profileSnapshot.data() : null)
+        setLoading(false)
+      }, (error) => {
         console.error('Unable to load account profile.', error)
-        if (currentSequence === profileLoadSequence) setProfile(null)
-      } finally {
-        if (currentSequence === profileLoadSequence) setLoading(false)
-      }
+        if (currentSequence !== profileLoadSequence) return
+        setProfile(null)
+        setLoading(false)
+      })
     })
     return () => {
       profileLoadSequence += 1
-      unsubscribe()
+      unsubscribeProfile?.()
+      unsubscribeAuth()
     }
   }, [])
 
@@ -203,15 +206,20 @@ export function AuthProvider({ children }) {
     },
     saveProfile: async (updates) => {
       if (!user) throw new Error('You must be signed in to update your profile.')
-      if (!emailVerified) throw usernameError('auth/email-not-verified', 'Verify your email before editing your profile.')
+      // Firestore checks the ID token's email_verified claim. Refresh it first
+      // so a recently verified session is not rejected with permission-denied.
+      await reload(user)
+      const freshToken = await user.getIdTokenResult(true)
+      if (!user.emailVerified || freshToken.claims.email_verified !== true) {
+        setEmailVerified(false)
+        throw usernameError('auth/email-not-verified', 'Verify your email, then sign out and back in before saving your profile.')
+      }
+      setEmailVerified(true)
       const username = normalizeUsername(updates.username ?? profile?.username ?? '')
       if (!isValidUsername(username)) {
         throw usernameError('username/invalid', 'Use a username with 3–100 letters, numbers, dots, underscores, or hyphens.')
       }
       const currentUsername = normalizeUsername(profile?.username || '')
-      if (username !== currentUsername && await publicUsernameIsTaken(username, user.uid)) {
-        throw usernameError('username/already-exists', 'That username is already taken. Please choose another.')
-      }
       const nextProfile = makeProfileDocument(user, {
         ...profile,
         ...updates,

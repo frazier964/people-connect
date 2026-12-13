@@ -65,7 +65,11 @@ function Header({ onAuthOpen, onNotificationsOpen, onSearchFocus, onSearchChange
   const { user, profile, logout } = useAuth()
   const navigate = useNavigate()
   const searchInput = useRef(null)
+  const logoutCancelButton = useRef(null)
+  const logoutTriggerButton = useRef(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false)
+  const [logoutBusy, setLogoutBusy] = useState(false)
 
   useEffect(() => {
     function handleSearchShortcut(event) {
@@ -78,15 +82,41 @@ function Header({ onAuthOpen, onNotificationsOpen, onSearchFocus, onSearchChange
     return () => window.removeEventListener('keydown', handleSearchShortcut)
   }, [])
 
-  async function handleLogout() {
+  useEffect(() => {
+    if (!logoutConfirmOpen) return undefined
+    logoutCancelButton.current?.focus()
+    function handleEscape(event) {
+      if (event.key === 'Escape' && !logoutBusy) cancelLogout()
+    }
+    window.addEventListener('keydown', handleEscape)
+    return () => window.removeEventListener('keydown', handleEscape)
+  }, [logoutConfirmOpen, logoutBusy])
+
+  function cancelLogout() {
+    setLogoutConfirmOpen(false)
+    logoutTriggerButton.current?.focus()
+  }
+
+  async function confirmLogout() {
+    if (logoutBusy) return
+    setLogoutBusy(true)
     try {
       await logout()
       notify('You have been signed out.')
       navigate('/')
       setMenuOpen(false)
+      setLogoutConfirmOpen(false)
     } catch (error) {
       notify(error.message || 'Unable to sign out.', 'error')
+      setLogoutConfirmOpen(false)
+    } finally {
+      setLogoutBusy(false)
     }
+  }
+
+  function askToLogout() {
+    setMenuOpen(false)
+    setLogoutConfirmOpen(true)
   }
 
   return (
@@ -110,6 +140,7 @@ function Header({ onAuthOpen, onNotificationsOpen, onSearchFocus, onSearchChange
           <kbd>Ctrl K</kbd>
         </label>
         <nav className="topbar-actions" aria-label="Main navigation">
+          <button aria-label="Search people" className="icon-button mobile-search-trigger" onClick={onSearchFocus} type="button"><Search size={18} /></button>
           <Link className="nav-explore" to="/"><Compass size={18} /><span>Explore</span></Link>
           {user ? (
             <>
@@ -117,7 +148,7 @@ function Header({ onAuthOpen, onNotificationsOpen, onSearchFocus, onSearchChange
                 <Bell size={18} />
                 {unreadCount > 0 && <span className="notification-dot">{unreadCount}</span>}
               </button>
-              <button className="account-menu-trigger" onClick={() => setMenuOpen(!menuOpen)} type="button" aria-expanded={menuOpen}>
+              <button className="account-menu-trigger" onClick={() => setMenuOpen(!menuOpen)} ref={logoutTriggerButton} type="button" aria-expanded={menuOpen}>
                 <Avatar profile={profile || user} />
                 <ChevronDown size={15} />
               </button>
@@ -125,7 +156,8 @@ function Header({ onAuthOpen, onNotificationsOpen, onSearchFocus, onSearchChange
                 <div className="account-menu">
                   <div className="account-menu-person"><Avatar profile={profile || user} /><span><b>{profile?.fullName || user.displayName || 'Your account'}</b><small>@{profile?.username || 'member'}</small></span></div>
                   <Link onClick={() => setMenuOpen(false)} to="/account"><UsersRound size={16} /> Your dashboard</Link>
-                  <button onClick={handleLogout} type="button"><LogOut size={16} /> Sign out</button>
+                  <Link onClick={() => setMenuOpen(false)} to="/account?tab=settings"><ShieldCheck size={16} /> Account settings</Link>
+                  <button onClick={askToLogout} type="button"><LogOut size={16} /> Sign out</button>
                 </div>
               )}
             </>
@@ -137,6 +169,19 @@ function Header({ onAuthOpen, onNotificationsOpen, onSearchFocus, onSearchChange
           )}
         </nav>
       </div>
+      {logoutConfirmOpen && (
+        <div className="logout-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !logoutBusy) cancelLogout() }}>
+          <section aria-describedby="logout-dialog-description" aria-labelledby="logout-dialog-title" aria-modal="true" className="logout-dialog" role="dialog">
+            <span className="logout-dialog-icon"><LogOut size={20} /></span>
+            <h2 id="logout-dialog-title">Log out of People Connect?</h2>
+            <p id="logout-dialog-description">You can sign back in any time to continue building your connections.</p>
+            <div className="logout-dialog-actions">
+              <button className="button button-outline" disabled={logoutBusy} onClick={cancelLogout} ref={logoutCancelButton} type="button">Cancel</button>
+              <button className="button button-primary" disabled={logoutBusy} onClick={confirmLogout} type="button">{logoutBusy ? <LoaderCircle className="spin" size={16} /> : <LogOut size={16} />} Log out</button>
+            </div>
+          </section>
+        </div>
+      )}
     </header>
   )
 }
@@ -620,7 +665,7 @@ function AppLayout() {
         notify={notify}
         unreadCount={notifications.filter((item) => !item.isRead).length}
       />
-      <div className="workspace">
+      <div className={`workspace${location.pathname === '/account' ? ' account-workspace' : ''}`}>
         <Sidebar onAuthOpen={showAuth} profile={profile} user={user} />
         <main className={`main-content ${location.pathname === '/account' ? 'account-main' : ''}`}>
           <Routes>

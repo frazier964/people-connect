@@ -6,10 +6,10 @@ import {
   signOut,
 } from 'firebase/auth'
 import {
-  addDoc, collection, connectFirestoreEmulator, deleteDoc, doc, getCountFromServer, getDoc, getFirestore, runTransaction,
-  serverTimestamp, setDoc, updateDoc,
+  addDoc, collection, collectionGroup, connectFirestoreEmulator, deleteDoc, doc, getCountFromServer, getDoc, getDocs,
+  getFirestore, query, runTransaction, serverTimestamp, setDoc, updateDoc, where,
 } from 'firebase/firestore'
-import { connectStorageEmulator, getDownloadURL, getStorage, ref, uploadBytes } from 'firebase/storage'
+import { connectStorageEmulator, getDownloadURL, getStorage, listAll, ref, uploadBytes } from 'firebase/storage'
 import { publicProfileFrom } from './src/lib/profiles.js'
 
 const projectId = 'demo-people-connect'
@@ -134,6 +134,7 @@ async function main() {
     new Uint8Array([137, 80, 78, 71]),
     { contentType: 'image/png' },
   )
+  assert.equal((await listAll(ref(storage, `profilePictures/${first.user.uid}`))).items.length, 1)
   const avatarUrl = await getDownloadURL(upload.ref)
   await updateMemberProfile(first.user, {
     bio: 'A public introduction',
@@ -214,9 +215,11 @@ async function main() {
     updatedAt: serverTimestamp(),
   })
   assert.equal((await getDoc(ownPost)).data().attachments.length, 5)
+  assert.equal((await listAll(ref(storage, `postMedia/${first.user.uid}/${ownPost.id}`))).items.length, 5)
   const reactionRef = doc(db, 'posts', ownPost.id, 'reactions', first.user.uid)
   await setDoc(reactionRef, { userId: first.user.uid, type: 'like', createdAt: serverTimestamp() })
   assert.equal((await getDoc(reactionRef)).exists(), true)
+  assert.equal((await getDocs(query(collectionGroup(db, 'reactions'), where('userId', '==', first.user.uid)))).docs.length, 1)
   await expectDenied(
     () => setDoc(reactionRef, { userId: first.user.uid, type: 'like', createdAt: serverTimestamp() }),
     'duplicate reaction update',
@@ -232,12 +235,13 @@ async function main() {
     updatedAt: serverTimestamp(),
   })
   assert.equal((await getCountFromServer(collection(db, 'posts', ownPost.id, 'comments'))).data().count, 1)
+  assert.equal((await getDocs(query(collectionGroup(db, 'comments'), where('authorId', '==', first.user.uid)))).docs.length, 1)
   await updateDoc(commentRef, { content: 'Edited comment', updatedAt: serverTimestamp() })
   const savedPostRef = doc(db, 'users', first.user.uid, 'savedPosts', ownPost.id)
   await setDoc(savedPostRef, { postId: ownPost.id, savedAt: serverTimestamp() })
   const reportRef = doc(db, 'postReports', `${ownPost.id}_${first.user.uid}`)
   await setDoc(reportRef, { postId: ownPost.id, reporterId: first.user.uid, reason: 'Test report', createdAt: serverTimestamp() })
-  await expectDenied(() => getDoc(reportRef), 'private post report read')
+  assert.equal((await getDoc(reportRef)).exists(), true, 'report authors should be able to remove their own reports')
   await updateDoc(ownPost, { content: 'Edited by the author', updatedAt: serverTimestamp() })
 
   await sendPasswordResetEmail(auth, firstEmail)
@@ -251,6 +255,7 @@ async function main() {
   const second = await createUserWithEmailAndPassword(auth, secondEmail, firstPassword)
   await verifyEmail(second.user)
   assert.equal((await getDoc(ownPost)).data().content, 'Edited by the author')
+  await expectDenied(() => getDoc(reportRef), 'other member private post report read')
   const secondReactionRef = doc(db, 'posts', ownPost.id, 'reactions', second.user.uid)
   await setDoc(secondReactionRef, { userId: second.user.uid, type: 'like', createdAt: serverTimestamp() })
   assert.equal((await getCountFromServer(collection(db, 'posts', ownPost.id, 'reactions'))).data().count, 2)
@@ -271,11 +276,15 @@ async function main() {
   await signOut(auth)
   await signInWithEmailAndPassword(auth, firstEmail, firstPassword)
   await deleteDoc(commentRef)
+  await deleteDoc(reactionRef)
   await deleteDoc(secondReactionRef)
   assert.equal((await getDoc(commentRef)).exists(), false)
+  assert.equal((await getDoc(reactionRef)).exists(), false)
   assert.equal((await getDoc(secondReactionRef)).exists(), false)
   await deleteDoc(savedPostRef)
-  console.log('Firebase emulator smoke tests passed: registration, verification, profile privacy, profile/post media uploads, post reactions, comments, saved posts, private reports, ownership rules, and password reset.')
+  await deleteDoc(reportRef)
+  assert.equal((await getDoc(reportRef)).exists(), false)
+  console.log('Firebase emulator smoke tests passed: registration, verification, profile privacy and projection, profile/post media listing, post reactions, comments, saved posts, private report ownership/deletion, and password reset.')
   await deleteApp(app)
 }
 

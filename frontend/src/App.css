@@ -576,6 +576,272 @@ a { color: inherit; text-decoration: none; }
   .overview-stat > svg:last-child { display: none; }
   .visibility-panel .button { white-space: normal; text-align: center; }
 }
+
+/* Account confirmation, profile section navigation, and live completion */
+.logout-dialog-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(20,32,25,.48); }
+.logout-dialog { width: min(100%, 430px); padding: 26px; border: 1px solid #e1e9e3; border-radius: 16px; background: #fff; box-shadow: 0 24px 70px rgba(20,32,25,.24); }
+.logout-dialog-icon { width: 42px; height: 42px; display: grid; place-items: center; margin-bottom: 15px; border-radius: 12px; color: #34765b; background: #eaf3ec; }
+.logout-dialog h2 { margin: 0; color: #25352e; font-size: 20px; line-height: 1.3; }
+.logout-dialog p { margin: 8px 0 22px; color: #59675e; font-size: 14px; line-height: 1.5; }
+.logout-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.logout-dialog-actions .button { min-width: 106px; min-height: 44px; font-size: 14px; }
+.logout-dialog-actions .button-outline { color: #35463c; }
+.account-workspace .profile-editor-layout { min-width: 0; }
+.account-workspace .editor-completion { padding: 15px 17px; }
+.account-workspace .editor-completion > div:first-child { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 9px; color: #35463c; font-size: 14px; }
+.account-workspace .editor-completion > div:first-child span { color: #34765b; font-weight: 700; font-variant-numeric: tabular-nums; }
+.account-workspace .editor-completion > small { display: block; margin-top: 8px; color: #69766f; font-size: 12px; }
+.account-workspace .photo-save-note { max-width: 310px; color: #34765b !important; }
+.account-workspace .upload-button.disabled { opacity: .6; cursor: progress; }
+.account-workspace .settings-progress-panel { display: grid; gap: 12px; padding: 17px; margin-bottom: 12px; }
+.account-workspace .settings-progress-heading { display: flex; align-items: center; gap: 10px; }
+.account-workspace .settings-progress-heading .settings-icon { margin: 0; }
+.account-workspace .settings-progress-heading > div { flex: 1; min-width: 0; }
+.account-workspace .settings-progress-heading .eyebrow { margin: 0 0 3px; }
+.account-workspace .settings-progress-heading h3 { margin: 0; color: #25352e; font-size: 17px; }
+.account-workspace .settings-progress-heading > strong { color: #34765b; font-size: 20px; font-variant-numeric: tabular-nums; }
+.account-workspace .settings-progress-panel .dashboard-profile-progress { margin: 0; }
+.account-workspace .settings-progress-panel > p { margin: 0; color: #59675e; font-size: 14px; }
+.account-workspace .settings-progress-panel > button { justify-self: start; }
+@media (max-width: 1199px) {
+}
+@media (max-width: 760px) {
+  .logout-dialog { padding: 22px; }
+  .logout-dialog-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .logout-dialog-actions .button { width: 100%; }
+  .account-workspace .dashboard-sidebar { max-height: none; overflow: visible; }
+  .account-workspace .editor-completion { padding: 13px 14px; }
+  .account-workspace .settings-progress-heading h3 { font-size: 16px; }
+  .account-workspace .settings-progress-heading > strong { font-size: 18px; }
+  .account-workspace .settings-progress-panel > button { width: 100%; }
+}
+
+/* Responsive account dashboard */
+.workspace.account-workspace {
+  display: block;
+  width: min(1560px, 100%);
+  padding: 34px clamp(24px, 3.2vw, 56px) 64px;
+}
+.account-workspace > .left-sidebar,
+.account-workspace > .right-sidebar { display: none; }
+.account-workspace > .account-main { width: 100%; min-width: 0; }
+.account-workspace .dashboard {
+  display: grid;
+  grid-template-columns: minmax(210px, 245px) minmax(0, 1fr) minmax(205px, 245px);
+  gap: clamp(18px, 2.1vw, 30px);
+  align-items: start;
+  padding: 0 0 24px;
+}
+.account-workspace .dashboard-sidebar { grid-column: 1; grid-row: 1; position: sticky; top: 94px; display: grid; gap: 15px; min-width: 0; max-height: calc(100vh - 110px); max-height: calc(100dvh - 110px); overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #aebdb2 #edf2ee; scrollbar-width: thin; }
+.account-workspace .dashboard-sidebar::-webkit-scrollbar { width: 8px; }
+.account-workspace .dashboard-sidebar::-webkit-scrollbar-track { border-radius: 8px; background: #edf2ee; }
+.account-workspace .dashboard-sidebar::-webkit-scrollbar-thumb { border: 2px solid #edf2ee; border-radius: 8px; background: #aebdb2; }
+.account-workspace .dashboard-main { grid-column: 2; grid-row: 1; min-width: 0; }
+.account-workspace .dashboard-context { grid-column: 3; grid-row: 1; position: sticky; top: 94px; display: grid; gap: 12px; min-width: 0; }
+.account-workspace .dashboard-heading { margin: 0 0 22px; align-items: flex-end; }
+.account-workspace .dashboard-heading h1 { font-size: clamp(28px, 2.2vw, 32px); line-height: 1.2; letter-spacing: -.7px; }
+.account-workspace .dashboard-heading > div:first-child > p:last-child { margin-top: 7px; color: #59675e; font-size: 15px; line-height: 1.5; }
+.account-workspace .dashboard-avatar { display: block; }
+.account-workspace .dashboard-mobile-profile,
+.account-workspace .dashboard-mobile-nav { display: none; }
+.mobile-search-trigger { display: none; }
+.account-workspace .dashboard-profile-card { display: grid; justify-items: center; padding: 20px 17px 17px; border: 1px solid #e6ebe7; border-radius: 15px; background: #fff; box-shadow: 0 5px 18px rgba(35,52,42,.035); text-align: center; }
+.account-workspace .dashboard-profile-card > .avatar { width: 72px; height: 72px; border: 3px solid #eaf3ec; font-size: 19px; }
+.account-workspace .dashboard-profile-copy { display: grid; gap: 4px; min-width: 0; max-width: 100%; margin: 10px 0 17px; }
+.account-workspace .dashboard-profile-copy strong { overflow: hidden; color: #25352e; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.account-workspace .dashboard-profile-copy span { overflow: hidden; color: #69766f; font-size: 13px; text-overflow: ellipsis; }
+.account-workspace .dashboard-profile-progress-label { display: flex; justify-content: space-between; gap: 8px; width: 100%; color: #69766f; font-size: 12px; }
+.account-workspace .dashboard-profile-progress-label strong { color: #34765b; font-variant-numeric: tabular-nums; }
+.account-workspace .dashboard-profile-progress { width: 100%; height: 7px; overflow: hidden; margin-top: 8px; border-radius: 99px; background: #eaf0eb; }
+.account-workspace .dashboard-profile-progress span { display: block; height: 100%; border-radius: inherit; background: #4d936a; transition: width .25s ease; }
+.account-workspace .dashboard-complete-button { width: 100%; justify-content: center; margin-top: 15px; padding: 10px 12px; color: #34765b; font-size: 14px; }
+.account-workspace .dashboard-nav { position: static; display: grid; gap: 4px; margin: 0; padding: 13px 10px; border: 1px solid #e6ebe7; border-radius: 15px; box-shadow: 0 5px 18px rgba(35,52,42,.025); }
+.account-workspace .dashboard-nav .sidebar-section-label { margin: 2px 0 6px 10px; color: #69766f; font-size: 12px; letter-spacing: .08em; }
+.account-workspace .dashboard-nav > button,
+.account-workspace .dashboard-discover-link { min-height: 42px; display: flex; align-items: center; gap: 10px; padding: 9px 11px; border: 0; border-radius: 9px; background: transparent; color: #59675e; font-size: 14px; font-weight: 500; text-align: left; text-decoration: none; cursor: pointer; }
+.account-workspace .dashboard-nav > button:hover,
+.account-workspace .dashboard-discover-link:hover { background: #f5f8f5; color: #254b37; }
+.account-workspace .dashboard-nav > button.active { background: #eaf3ec; color: #254b37; font-weight: 600; }
+.account-workspace .dashboard-nav > button svg,
+.account-workspace .dashboard-discover-link svg { flex: 0 0 auto; }
+.account-workspace .dashboard-nav-note { gap: 8px; margin-top: 8px; padding: 12px 5px 2px; color: #59675e; font-size: 12px; }
+.account-workspace .dashboard-nav-note svg { color: #34765b; }
+.account-workspace .welcome-panel { min-height: 166px; padding: 26px clamp(20px, 3vw, 32px); border-color: #dce9de; background: #eaf3ec; }
+.account-workspace .welcome-panel .eyebrow { color: #486c53; font-size: 12px; }
+.account-workspace .welcome-panel h2 { color: #254b37; font-size: clamp(20px, 1.8vw, 24px); line-height: 1.3; letter-spacing: -.4px; }
+.account-workspace .welcome-panel p:last-child { max-width: 430px; color: #4e6856; font-size: 15px; line-height: 1.5; }
+.account-workspace .welcome-ornament { width: 58px; height: 58px; flex: 0 0 auto; margin-right: 0; border-radius: 18px; background: rgba(255,255,255,.65); color: #34765b; }
+.account-workspace .overview-stats { gap: 12px; margin: 16px 0; }
+.account-workspace .overview-stat { grid-template-columns: 40px minmax(0,1fr) 16px; column-gap: 11px; min-height: 86px; padding: 14px; border-radius: 13px; box-shadow: 0 4px 14px rgba(35,52,42,.025); }
+.account-workspace .overview-stat-icon { width: 40px; height: 40px; border-radius: 12px; }
+.account-workspace .overview-stat strong { font-size: 20px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.account-workspace .overview-stat small { color: #69766f; font-size: 12px; white-space: normal; }
+.account-workspace .account-panel { border-radius: 14px; box-shadow: 0 4px 15px rgba(35,52,42,.025); }
+.account-workspace .completion-panel,
+.account-workspace .request-group,
+.account-workspace .editor-section,
+.account-workspace .security-panel,
+.account-workspace .delete-panel { padding: clamp(16px, 2vw, 22px); }
+.account-workspace .panel-heading .eyebrow { font-size: 11px; letter-spacing: .06em; }
+.account-workspace .panel-heading h3,
+.account-workspace .section-title h3,
+.account-workspace .security-panel h3,
+.account-workspace .empty-connections h3 { color: #25352e; font-size: 18px; line-height: 1.4; }
+.account-workspace .text-button { display: inline-flex; align-items: center; gap: 5px; border: 0; padding: 6px 0; background: transparent; color: #34765b; font-size: 14px; font-weight: 600; cursor: pointer; }
+.account-workspace .completion-meter { gap: 17px; margin: 22px 0 17px; }
+.account-workspace .completion-ring { width: 66px; height: 66px; }
+.account-workspace .completion-ring::before { width: 52px; height: 52px; }
+.account-workspace .completion-ring span { font-size: 14px; font-variant-numeric: tabular-nums; }
+.account-workspace .completion-meter strong { color: #25352e; font-size: 15px; }
+.account-workspace .completion-meter p { color: #69766f; font-size: 14px; line-height: 1.5; }
+.account-workspace .completion-progress { height: 6px; }
+.account-workspace .checklist { gap: 8px; padding-top: 15px; }
+.account-workspace .checklist > span { gap: 5px; padding: 6px 8px; border-radius: 7px; font-size: 12px; }
+.account-workspace .context-card { padding: 17px; }
+.account-workspace .context-icon { width: 36px; height: 36px; display: grid; place-items: center; margin-bottom: 13px; border-radius: 11px; background: #eaf3ec; color: #34765b; }
+.account-workspace .context-card .eyebrow { margin-bottom: 6px; color: #59675e; font-size: 11px; letter-spacing: .07em; }
+.account-workspace .context-card h3 { margin: 0 0 7px; color: #25352e; font-size: 17px; line-height: 1.4; }
+.account-workspace .context-card > p:not(.eyebrow) { margin: 0; color: #59675e; font-size: 13px; line-height: 1.55; }
+.account-workspace .context-action { width: 100%; margin-top: 14px; padding: 9px; font-size: 13px; }
+.account-workspace .context-community { background: #f1f6f1; }
+.account-workspace .context-link { display: inline-flex; align-items: center; gap: 5px; margin-top: 13px; color: #34765b; font-size: 13px; font-weight: 600; }
+.account-workspace .editor-section { border-radius: 14px; }
+.account-workspace .section-title h3 { font-size: 17px; }
+.account-workspace .section-title p { color: #69766f; font-size: 13px; line-height: 1.4; }
+.account-workspace .form-grid { gap: 16px; }
+.account-workspace .form-grid label,
+.account-workspace .delete-form label { display: grid; gap: 7px; color: #35463c; font-size: 14px; font-weight: 500; }
+.account-workspace .form-grid input,
+.account-workspace .form-grid textarea,
+.account-workspace .form-grid select,
+.account-workspace .delete-form input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #dfe7e1; border-radius: 9px; background: #fff; color: #25352e; font-size: 16px; line-height: 1.5; }
+.account-workspace .form-grid textarea { min-height: 110px; }
+.account-workspace .form-grid input:focus,
+.account-workspace .form-grid textarea:focus,
+.account-workspace .form-grid select:focus,
+.account-workspace .delete-form input:focus { border-color: #79a98b; outline: 3px solid rgba(52,118,91,.12); }
+.account-workspace .field-hint,
+.account-workspace .field-counter,
+.account-workspace .form-label { color: #69766f; font-size: 12px; }
+.account-workspace .day-picker button { min-width: 40px; min-height: 40px; font-size: 13px; }
+.account-workspace .privacy-option { min-height: 62px; }
+.account-workspace .privacy-option-copy strong { color: #35463c; font-size: 14px; }
+.account-workspace .privacy-option-copy small { color: #69766f; font-size: 12px; line-height: 1.4; }
+.account-workspace .privacy-option > input { width: 42px; height: 24px; }
+.account-workspace .toggle-switch { width: 40px; height: 23px; }
+.account-workspace .toggle-switch::after { width: 17px; height: 17px; }
+.account-workspace .privacy-option > input:checked + .toggle-switch::after { transform: translateX(17px); }
+.account-workspace .privacy-option > input:focus-visible + .toggle-switch { outline: 3px solid rgba(46,113,88,.22); outline-offset: 3px; }
+.account-workspace .form-actions { padding-top: 4px; }
+.account-workspace .form-actions > span { color: #69766f; font-size: 12px; }
+.account-workspace .form-actions .button,
+.account-workspace .button { min-height: 42px; font-size: 14px; }
+.account-workspace .security-panel p:not(.eyebrow),
+.account-workspace .delete-panel > p { color: #59675e; font-size: 14px; line-height: 1.5; }
+.account-workspace .verification-badge { font-size: 12px; }
+.account-workspace .delete-form { gap: 14px; max-width: 460px; }
+.account-workspace .request-person strong { color: #25352e; font-size: 14px; }
+.account-workspace .request-person small { color: #69766f; font-size: 12px; }
+.account-workspace .request-row { min-height: 64px; gap: 12px; }
+.account-workspace .request-actions .icon-button { min-width: 42px; min-height: 42px; }
+.account-workspace .empty-inline { color: #59675e; font-size: 14px; }
+.account-workspace .connection-row { min-height: 70px; gap: 14px; padding: 14px; }
+.account-workspace .connection-bio { color: #69766f; font-size: 13px; }
+.account-workspace .connection-row > .icon-button { width: 42px; height: 42px; }
+.account-workspace .empty-connections { padding: 45px 24px; }
+.account-workspace .empty-connections p { color: #59675e; font-size: 14px; line-height: 1.5; }
+.account-workspace .dashboard-mobile-nav { display: none; }
+
+@media (max-width: 1199px) {
+  .workspace.account-workspace { padding: 28px 30px 60px; }
+  .account-workspace .dashboard { grid-template-columns: minmax(190px, 220px) minmax(0, 1fr); gap: 22px; }
+  .account-workspace .dashboard-main { grid-column: 2; }
+  .account-workspace .dashboard-sidebar { grid-column: 1; }
+  .account-workspace .dashboard-context { display: none; }
+  .account-workspace .overview-stats { gap: 9px; }
+  .account-workspace .overview-stat { grid-template-columns: 34px minmax(0,1fr); gap: 8px; padding: 12px 10px; }
+  .account-workspace .overview-stat-icon { width: 34px; height: 34px; }
+  .account-workspace .overview-stat > svg:last-child { display: none; }
+}
+@media (max-width: 760px) {
+  .workspace.account-workspace { padding: 20px 17px calc(92px + env(safe-area-inset-bottom)); }
+  .account-workspace .dashboard { display: block; padding-bottom: 0; }
+  .account-workspace .dashboard-sidebar { display: none; }
+  .mobile-search-trigger { width: 40px; height: 40px; display: inline-flex; }
+  .account-workspace .dashboard-main { width: 100%; }
+  .account-workspace .dashboard-heading { margin: 0 0 14px; align-items: center; }
+  .account-workspace .dashboard-heading h1 { font-size: clamp(22px, 5.5vw, 24px); }
+  .account-workspace .dashboard-heading > div:first-child > p:last-child { max-width: 330px; margin-top: 4px; font-size: 14px; }
+  .account-workspace .dashboard-avatar { display: none; }
+  .account-workspace .dashboard-mobile-profile { display: block; margin-bottom: 14px; }
+  .account-workspace .dashboard-profile-card { grid-template-columns: 52px minmax(0,1fr) auto; grid-template-rows: auto auto auto; justify-items: start; column-gap: 12px; padding: 14px; border-radius: 13px; text-align: left; }
+  .account-workspace .dashboard-profile-card > .avatar { grid-column: 1; grid-row: 1 / 3; width: 52px; height: 52px; border-width: 2px; font-size: 15px; }
+  .account-workspace .dashboard-profile-copy { grid-column: 2 / 4; grid-row: 1 / 3; align-self: center; gap: 3px; min-width: 0; margin: 0; }
+  .account-workspace .dashboard-profile-copy strong { font-size: 15px; }
+  .account-workspace .dashboard-profile-copy span { font-size: 12px; }
+  .account-workspace .dashboard-profile-progress-label { grid-column: 1 / 3; grid-row: 3; align-self: end; margin-top: 14px; font-size: 12px; }
+  .account-workspace .dashboard-profile-progress { grid-column: 1 / -1; grid-row: 4; margin-top: 7px; }
+  .account-workspace .dashboard-complete-button { grid-column: 3; grid-row: 3; width: auto; min-height: 38px; margin: 9px 0 0; padding: 7px 9px; font-size: 12px; }
+  .account-workspace .dashboard-complete-button svg { width: 14px; }
+  .account-workspace .dashboard-layout { display: block; }
+  .account-workspace .welcome-panel { min-height: 145px; padding: 20px; border-radius: 13px; }
+  .account-workspace .welcome-panel h2 { max-width: 260px; font-size: 20px; }
+  .account-workspace .welcome-panel p:last-child { max-width: 250px; font-size: 14px; }
+  .account-workspace .welcome-ornament { width: 42px; height: 42px; }
+  .account-workspace .welcome-ornament svg { width: 21px; }
+  .account-workspace .overview-stats { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; margin: 12px 0; }
+  .account-workspace .overview-stat { grid-template-columns: 1fr; grid-template-rows: 30px auto auto; gap: 3px; min-height: 100px; padding: 10px; border-radius: 11px; }
+  .account-workspace .overview-stat-icon { grid-row: 1; width: 29px; height: 29px; border-radius: 9px; }
+  .account-workspace .overview-stat strong { align-self: end; font-size: 18px; }
+  .account-workspace .overview-stat small { align-self: start; font-size: 11px; }
+  .account-workspace .overview-stat > svg:last-child { display: none; }
+  .account-workspace .completion-panel { padding: 16px; }
+  .account-workspace .panel-heading { align-items: flex-start; }
+  .account-workspace .panel-heading h3 { font-size: 16px; }
+  .account-workspace .panel-heading .eyebrow { font-size: 10px; }
+  .account-workspace .text-button { font-size: 12px; }
+  .account-workspace .completion-meter { gap: 12px; margin: 17px 0 14px; }
+  .account-workspace .completion-ring { width: 56px; height: 56px; }
+  .account-workspace .completion-ring::before { width: 44px; height: 44px; }
+  .account-workspace .completion-meter strong { font-size: 14px; }
+  .account-workspace .completion-meter p { font-size: 13px; }
+  .account-workspace .checklist { gap: 6px; }
+  .account-workspace .checklist > span { padding: 5px 6px; font-size: 11px; }
+  .account-workspace .dashboard-context { position: static; display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 12px; }
+  .account-workspace .context-card { padding: 15px; }
+  .account-workspace .context-card h3 { font-size: 16px; }
+  .account-workspace .dashboard-mobile-nav { position: fixed; z-index: 25; right: auto; bottom: 0; left: 0; width: 100vw; width: 100svw; display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid #e5ebe6; background: rgba(255,255,255,.97); box-shadow: 0 -5px 20px rgba(35,52,42,.07); backdrop-filter: blur(12px); }
+  .account-workspace .dashboard-mobile-nav > button,
+  .account-workspace .dashboard-mobile-nav > a { position: relative; min-width: 0; min-height: 48px; display: grid; place-items: center; align-content: center; gap: 3px; border: 0; border-radius: 9px; background: transparent; color: #69766f; font-size: 10px; font-weight: 500; text-decoration: none; }
+  .account-workspace .dashboard-mobile-nav > [aria-current="page"] { background: #eaf3ec; color: #254b37; font-weight: 600; }
+  .account-workspace .dashboard-mobile-nav > button i { position: absolute; top: 2px; left: calc(50% + 3px); min-width: 16px; height: 16px; display: grid; place-items: center; padding: 0 3px; border-radius: 99px; background: #34765b; color: #fff; font-size: 10px; font-style: normal; font-variant-numeric: tabular-nums; }
+  .account-workspace .account-form { gap: 10px; }
+  .account-workspace .editor-section { padding: 15px; }
+  .account-workspace .section-title { align-items: flex-start; }
+  .account-workspace .section-title h3 { font-size: 16px; }
+  .account-workspace .form-grid { grid-template-columns: minmax(0,1fr); gap: 13px; }
+  .account-workspace .wide-field { grid-column: auto; }
+  .account-workspace .form-actions { align-items: stretch; flex-direction: column; }
+  .account-workspace .form-actions .button { width: 100%; }
+  .account-workspace .privacy-option { gap: 8px; }
+  .account-workspace .privacy-option-copy small { max-width: 230px; }
+  .account-workspace .request-row { align-items: flex-start; flex-wrap: wrap; }
+  .account-workspace .request-person { flex-basis: calc(100% - 70px); }
+  .account-workspace .request-actions { margin-left: auto; }
+  .account-workspace .request-row > .button { margin-left: 46px; }
+  .account-workspace .connection-row { flex-wrap: wrap; }
+  .account-workspace .connection-row .request-person { flex: 1; }
+  .account-workspace .connection-bio { flex-basis: calc(100% - 54px); white-space: normal; }
+  .account-workspace .connection-row > .icon-button { margin-left: auto; }
+}
+@media (max-width: 389px) {
+  .account-workspace .overview-stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .account-workspace .overview-stat:last-child { grid-column: 1 / -1; grid-template-columns: 30px minmax(0,1fr) 14px; grid-template-rows: auto auto; align-items: center; }
+  .account-workspace .overview-stat:last-child .overview-stat-icon { grid-column: 1; grid-row: 1 / 3; }
+  .account-workspace .overview-stat:last-child strong { grid-column: 2; grid-row: 1; align-self: end; }
+  .account-workspace .overview-stat:last-child small { grid-column: 2; grid-row: 2; align-self: start; }
+  .account-workspace .overview-stat:last-child > svg:last-child { grid-column: 3; grid-row: 1 / 3; }
+}
 @media (max-width: 760px) {
   .auth-page-shell { padding: 18px 20px 14px; }
   .auth-page-layout { max-width: 470px; grid-template-columns: 1fr; gap: 20px; padding: 28px 0; }
@@ -670,6 +936,25 @@ a { color: inherit; text-decoration: none; }
   #root h1 { font-size: clamp(22px, 5.5vw, 24px); }
   #root h2 { font-size: clamp(18px, 4.8vw, 20px); }
   #root h3 { font-size: 16px; }
+}
+
+/* Keep the dashboard type scale ahead of the shared document defaults. */
+#root .account-workspace h1 { font-size: clamp(28px, 2.2vw, 32px); font-weight: 700; line-height: 1.2; }
+#root .account-workspace .welcome-panel h2 { font-size: clamp(20px, 1.8vw, 24px); font-weight: 600; line-height: 1.3; }
+#root .account-workspace h3 { font-size: 17px; font-weight: 600; line-height: 1.4; }
+#root .account-workspace p:not(.eyebrow) { font-size: 15px; line-height: 1.5; }
+#root .account-workspace small,
+#root .account-workspace time,
+#root .account-workspace .eyebrow,
+#root .account-workspace .checklist > span,
+#root .account-workspace .request-person small { font-size: 12px; line-height: 1.3; }
+@media (max-width: 760px) {
+  #root .account-workspace h1 { font-size: clamp(22px, 5.5vw, 24px); }
+  #root .account-workspace .welcome-panel h2 { font-size: clamp(18px, 4.8vw, 20px); }
+  #root .account-workspace h3 { font-size: 16px; }
+  #root .account-workspace p:not(.eyebrow) { font-size: 14px; }
+  #root .account-workspace .dashboard-mobile-nav > button,
+  #root .account-workspace .dashboard-mobile-nav > a { font-size: 10px; }
 }
 
 
