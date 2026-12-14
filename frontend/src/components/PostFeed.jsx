@@ -295,6 +295,7 @@ export default function PostFeed({ configured, user, profile, notify }) {
   const [hasMore, setHasMore] = useState(false)
   const [content, setContent] = useState('')
   const [files, setFiles] = useState([])
+  const [mediaPermissionConfirmed, setMediaPermissionConfirmed] = useState(false)
   const previewUrls = useRef(new Set())
   const imageInput = useRef(null)
   const videoInput = useRef(null)
@@ -347,12 +348,17 @@ export default function PostFeed({ configured, user, profile, notify }) {
       notify('Your profile is still loading. Please try again.', 'error')
       return
     }
+    if (files.length > 0 && !mediaPermissionConfirmed) {
+      notify('Confirm that you have permission to publish these photos or videos.', 'error')
+      return
+    }
     setSubmitting(true)
     try {
       await createPost(profile, content, files.map((item) => item.file))
       setContent('')
       files.forEach((item) => previewUrls.current.delete(item.url) && URL.revokeObjectURL(item.url))
       setFiles([])
+      setMediaPermissionConfirmed(false)
       notify('Your post is now public.')
     } catch (error) {
       notify(error.message || 'Unable to publish your post.', 'error')
@@ -385,6 +391,7 @@ export default function PostFeed({ configured, user, profile, notify }) {
       previewUrls.current.add(url)
       return { file, url }
     })
+    if (accepted.length > 0) setMediaPermissionConfirmed(false)
     setFiles((current) => [...current, ...accepted].slice(0, MAX_POST_MEDIA))
   }
 
@@ -403,8 +410,9 @@ export default function PostFeed({ configured, user, profile, notify }) {
           <textarea aria-label="Write a public post" maxLength="2000" onChange={(event) => setContent(event.target.value)} placeholder="What’s on your mind?" required={files.length === 0} rows="3" value={content} />
           {files.length > 0 && <div className="post-attachment-previews" aria-label="Selected attachments">{files.map(({ file, url }, index) => <div className="attachment-preview" key={`${file.name}-${file.lastModified}-${index}`}>
             {file.type.startsWith('video/') ? <video muted preload="metadata" src={url} /> : <img alt={`Preview of ${file.name}`} src={url} />}
-            <span>{file.name}</span><button aria-label={`Remove ${file.name}`} disabled={submitting} onClick={() => { const removed = files[index]; previewUrls.current.delete(removed.url); URL.revokeObjectURL(removed.url); setFiles((current) => current.filter((_, itemIndex) => itemIndex !== index)) }} type="button"><X size={14} /></button>
+            <span>{file.name}</span><button aria-label={`Remove ${file.name}`} disabled={submitting} onClick={() => { const removed = files[index]; previewUrls.current.delete(removed.url); URL.revokeObjectURL(removed.url); setFiles((current) => current.filter((_, itemIndex) => itemIndex !== index)); setMediaPermissionConfirmed(false) }} type="button"><X size={14} /></button>
           </div>)}</div>}
+          {files.length > 0 && <label className="media-permission"><input checked={mediaPermissionConfirmed} onChange={(event) => setMediaPermissionConfirmed(event.target.checked)} required type="checkbox" /><span>I have permission to publish these photos or videos.</span></label>}
           <div className="post-composer-tools">
             <span>Add to your post</span>
             <button aria-label="Add photos" disabled={submitting || files.length >= MAX_POST_MEDIA} onClick={() => imageInput.current?.click()} title="Add photos" type="button"><Image size={17} /> Photo</button>
@@ -413,8 +421,8 @@ export default function PostFeed({ configured, user, profile, notify }) {
             <input accept="video/mp4,video/webm,video/quicktime" hidden multiple onChange={(event) => selectFiles(event, 'video')} ref={videoInput} type="file" />
           </div>
           <div className="post-composer-footer">
-            <span>Your post and attachments will be public. {content.length}/2000 · {files.length}/{MAX_POST_MEDIA} attachments</span>
-            <button className="button button-primary small-button" disabled={submitting || (!content.trim() && files.length === 0)} type="submit">
+            <span className="post-publishing-note">Only share non-explicit imagery you have permission to publish. Your post will be public.<small>{content.length}/2000 · {files.length}/{MAX_POST_MEDIA} attachments</small></span>
+            <button className="button button-primary small-button" disabled={submitting || (!content.trim() && files.length === 0) || (files.length > 0 && !mediaPermissionConfirmed)} type="submit">
               {submitting ? <><LoaderCircle className="spin" size={15} /> Uploading…</> : <><Plus size={15} /> Publish post</>}
             </button>
           </div>

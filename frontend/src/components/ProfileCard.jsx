@@ -18,7 +18,7 @@ export default function ProfileCard({ profile, status, onConnect, onOpen }) {
     <article className="profile-card">
       <div className="profile-card-top">
         <div className="avatar avatar-large">
-          {profile.avatarUrl ? <img alt="" src={profile.avatarUrl} /> : <span>{initials(profile.fullName)}</span>}
+          {profile.avatarUrl ? <img alt="" decoding="async" loading="lazy" src={profile.avatarUrl} /> : <span>{initials(profile.fullName)}</span>}
         </div>
         <button className="open-profile" onClick={() => onOpen(profile)} type="button" aria-label={`View ${profile.fullName}'s profile`}><ArrowUpRight size={17} /></button>
       </div>

@@ -1,6 +1,6 @@
 import {
   collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, limit, onSnapshot, orderBy,
-  query, runTransaction, serverTimestamp, setDoc, startAfter, updateDoc, writeBatch,
+  query, runTransaction, serverTimestamp, setDoc, startAfter, updateDoc, where, writeBatch,
 } from 'firebase/firestore'
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 import { db, storage } from '../firebase/firebase'
@@ -40,6 +40,18 @@ export async function fetchMorePosts(cursor) {
     limit(POST_LIMIT),
   ))
   return pageFromSnapshot(snapshot)
+}
+
+export async function fetchPublicPostsForAuthor(authorId) {
+  if (!authorId) return []
+  const snapshot = await getDocs(query(
+    collection(db, 'posts'),
+    where('authorId', '==', authorId),
+    limit(12),
+  ))
+  return snapshot.docs
+    .map((item) => ({ id: item.id, ...item.data() }))
+    .sort((first, second) => (second.createdAt?.toMillis?.() || 0) - (first.createdAt?.toMillis?.() || 0))
 }
 
 export async function createPost(profile, content, files = []) {

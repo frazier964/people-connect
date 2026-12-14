@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
   ArrowDownUp, ArrowRight, Bell, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronRight, Clock3,
-  Compass, Filter, Globe2, Leaf, LoaderCircle, LogOut, Mail, MapPin, Phone, Plus, Search,
+  Compass, Filter, Globe2, Heart, Image as ImageIcon, Leaf, LoaderCircle, LogOut, Mail, MapPin, MessageCircle, Phone, Plus, Search,
   ShieldCheck, Sparkles, UserRound, UsersRound, X,
 } from 'lucide-react'
 import { useAuth } from './context/auth'
@@ -11,11 +11,13 @@ import {
   fetchPublicProfiles, markNotificationsRead, sendConnectionRequest,
   subscribeToConnections, subscribeToNotifications, subscribeToRequests,
 } from './lib/connections'
+import { fetchPublicPostsForAuthor, getPostEngagementCounts } from './lib/posts'
 import AccountDashboard from './components/AccountDashboard'
 import AuthPage from './components/AuthPage'
 import ProfileCard from './components/ProfileCard'
 import PostFeed from './components/PostFeed'
 import './App.css'
+import './editorial.css'
 
 const EMPTY_ACCOUNT_STATE = {
   uid: null,
@@ -235,14 +237,58 @@ function Sidebar({ profile, user, onAuthOpen }) {
   )
 }
 
+function PortfolioPost({ post, onImageOpen }) {
+  const [counts, setCounts] = useState(null)
+  const attachments = Array.isArray(post.attachments) ? post.attachments.slice(0, 4) : []
+
+  useEffect(() => {
+    let active = true
+    getPostEngagementCounts(post.id)
+      .then((nextCounts) => { if (active) setCounts(nextCounts) })
+      .catch(() => { if (active) setCounts(null) })
+    return () => { active = false }
+  }, [post.id])
+
+  return (
+    <article className="portfolio-post">
+      {attachments.length > 0 && <div className={`portfolio-post-media media-count-${Math.min(4, attachments.length)}`}>
+        {attachments.map((attachment, index) => attachment.type === 'video'
+          ? <video controls key={attachment.path || attachment.url} preload="metadata" src={attachment.url} />
+          : <button aria-label={`View portfolio photo ${index + 1}`} key={attachment.path || attachment.url} onClick={() => onImageOpen(attachment)} type="button"><img alt={attachment.name || `Portfolio photo ${index + 1}`} loading="lazy" src={attachment.url} /></button>)}
+      </div>}
+      {post.content && <p>{post.content}</p>}
+      <footer><span>{post.createdAt?.toDate?.() ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(post.createdAt.toDate()) : 'Recently shared'}</span><span><Heart size={13} /> {counts?.reactions ?? '—'}</span><span><MessageCircle size={13} /> {counts?.comments ?? '—'}</span></footer>
+    </article>
+  )
+}
+
 function ProfileDetail({ profile, onClose, onConnect, status }) {
+  const [portfolioPosts, setPortfolioPosts] = useState([])
+  const [portfolioLoading, setPortfolioLoading] = useState(true)
+  const [portfolioError, setPortfolioError] = useState(false)
+  const [previewMedia, setPreviewMedia] = useState(null)
+  const initials = profile?.fullName?.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?'
+
+  useEffect(() => {
+    if (!profile?.uid) return undefined
+    let active = true
+    setPortfolioLoading(true)
+    setPortfolioError(false)
+    fetchPublicPostsForAuthor(profile.uid)
+      .then((nextPosts) => { if (active) setPortfolioPosts(nextPosts) })
+      .catch(() => { if (active) setPortfolioError(true) })
+      .finally(() => { if (active) setPortfolioLoading(false) })
+    return () => { active = false }
+  }, [profile?.uid])
+
   if (!profile) return null
-  const initials = profile.fullName?.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?'
   return (
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section className="detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-name">
         <button className="icon-button modal-close" onClick={onClose} type="button" aria-label="Close profile"><X size={19} /></button>
-        <div className="detail-cover" />
+        <div className="detail-cover">
+          {profile.avatarUrl && <img alt="" aria-hidden="true" className="detail-cover-photo" loading="lazy" src={profile.avatarUrl} />}
+        </div>
         <div className="detail-body">
           <div className="avatar avatar-detail">{profile.avatarUrl ? <img alt="" src={profile.avatarUrl} /> : <span>{initials}</span>}</div>
           <h2 id="detail-name">{profile.fullName}</h2><p className="username">@{profile.username}</p>
@@ -259,12 +305,23 @@ function ProfileDetail({ profile, onClose, onConnect, status }) {
             {profile.email && <a href={`mailto:${profile.email}`}><span><Mail size={16} />{profile.email}</span></a>}
             {profile.availability && <span><Clock3 size={16} />{profile.availability}{profile.preferredTime ? ` · ${profile.preferredTime}` : ''}</span>}
           </div>
+          <section aria-label="Published posts and portfolio" className="profile-portfolio">
+            <div className="profile-portfolio-heading"><span><ImageIcon size={16} /> Latest work</span><small>{portfolioPosts.length} posts</small></div>
+            {portfolioLoading ? <p className="portfolio-state">Loading published posts…</p>
+              : portfolioError ? <p className="portfolio-state">Published posts are unavailable right now.</p>
+                : portfolioPosts.length ? <div className="profile-portfolio-list">{portfolioPosts.map((post) => <PortfolioPost key={post.id} onImageOpen={setPreviewMedia} post={post} />)}</div>
+                  : <p className="portfolio-state">No public posts yet.</p>}
+          </section>
           {!!profile.interests?.length && <div className="interest-list detail-interests">{profile.interests.map((interest) => <span className="interest-chip" key={interest}>{interest}</span>)}</div>}
           <button className="button button-primary detail-connect" disabled={status === 'pending' || status === 'connected'} onClick={() => onConnect(profile)} type="button">
             {status === 'connected' ? 'You’re connected' : status === 'pending' ? 'Request sent' : status === 'received' ? 'View connection request' : <><UsersRound size={16} /> Send a connection request</>}
           </button>
         </div>
       </section>
+      {previewMedia && <div aria-label="Portfolio photo preview" aria-modal="true" className="media-lightbox profile-portfolio-lightbox" onClick={() => setPreviewMedia(null)} role="dialog">
+        <button aria-label="Close photo preview" className="media-lightbox-close" onClick={() => setPreviewMedia(null)} type="button"><X size={22} /></button>
+        <img alt={previewMedia.name || 'Portfolio photo'} onClick={(event) => event.stopPropagation()} src={previewMedia.url} />
+      </div>}
     </div>
   )
 }
@@ -377,6 +434,14 @@ function Discover({ configured, user, profile, requests, connections, onAuthOpen
     }
   }
 
+  function exploreCommunity() {
+    if (!user) {
+      onAuthOpen('register')
+      return
+    }
+    document.getElementById('community-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
   return (
     <>
       <section className="discover-heading">
@@ -384,6 +449,10 @@ function Discover({ configured, user, profile, requests, connections, onAuthOpen
           <span className="eyebrow"><span className="eyebrow-dot" /> A COMMUNITY OF GOOD PEOPLE</span>
           <h1>Make room for<br /><em>better connections.</em></h1>
           <p>Meet people who share your curiosity, your values, and your appetite for what’s next.</p>
+          <div className="heading-actions">
+            <button className="button heading-cta" onClick={exploreCommunity} type="button">{user ? 'Explore the community' : 'Join the community'} <ArrowRight size={16} /></button>
+            <span><ShieldCheck size={15} /> Make meaningful connections at your pace</span>
+          </div>
         </div>
         <div className="heading-art" aria-hidden="true">
           <div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" />
@@ -414,7 +483,7 @@ function Discover({ configured, user, profile, requests, connections, onAuthOpen
           </select></label>
         </div>
       </section>
-      <section className="community-section">
+      <section className="community-section" id="community-section">
         <div className="section-heading">
           <div><p className="eyebrow">YOUR COMMUNITY</p><h2>People to know <span>{profiles.length ? profiles.length : ''}</span></h2></div>
           <span className="sort-menu"><ArrowDownUp size={15} /> Newest first <ChevronDown size={14} /></span>
