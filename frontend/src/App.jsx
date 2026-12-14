@@ -44,8 +44,8 @@ function profileLoadErrorMessage(error) {
 function Toast({ toast, dismiss }) {
   if (!toast) return null
   return (
-    <div className={`toast ${toast.type === 'error' ? 'toast-error' : ''}`} role="status">
-      {toast.type === 'error' ? <X size={16} /> : <Check size={16} />}
+    <div className={`toast ${toast.type === 'error' ? 'toast-error' : ''} ${toast.type === 'online' ? 'toast-online' : ''} ${toast.type === 'offline' ? 'toast-offline' : ''}`} role="status">
+      {toast.type === 'error' || toast.type === 'offline' ? <X size={16} /> : <Check size={16} />}
       <span>{toast.message}</span>
       <button aria-label="Dismiss notification" onClick={dismiss} type="button"><X size={15} /></button>
     </div>
@@ -543,23 +543,23 @@ function AppLayout() {
   const [accountData, setAccountData] = useState(EMPTY_ACCOUNT_STATE)
   const previousNotifications = useRef({ uid: null, ids: new Set() })
   const toastTimer = useRef(null)
-  const notify = useCallback((message, type = 'success') => {
+  const notify = useCallback((message, type = 'success', duration = 4000) => {
     setToast({ message, type })
     window.clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(() => setToast(null), 4000)
+    toastTimer.current = window.setTimeout(() => setToast(null), duration)
   }, [])
 
   useEffect(() => {
     let wasOnline = navigator.onLine
-    if (!wasOnline) notify('You’re offline. Check your connection.', 'error')
+    if (!wasOnline) notify('You’re offline. Check your connection.', 'offline')
 
     function handleOffline() {
       wasOnline = false
-      notify('You’re offline. Check your connection.', 'error')
+      notify('You’re offline. Check your connection.', 'offline')
     }
 
     function handleOnline() {
-      if (!wasOnline) notify('You’re online again.')
+      if (!wasOnline) notify('You’re online again.', 'online', 3000)
       wasOnline = true
     }
 
