@@ -542,11 +542,41 @@ function AppLayout() {
   const [toast, setToast] = useState(null)
   const [accountData, setAccountData] = useState(EMPTY_ACCOUNT_STATE)
   const previousNotifications = useRef({ uid: null, ids: new Set() })
+  const toastTimer = useRef(null)
   const notify = useCallback((message, type = 'success') => {
     setToast({ message, type })
-    window.clearTimeout(window.toastTimer)
-    window.toastTimer = window.setTimeout(() => setToast(null), 4200)
+    window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(null), 4000)
   }, [])
+
+  useEffect(() => {
+    let wasOnline = navigator.onLine
+    if (!wasOnline) notify('You’re offline. Check your connection.', 'error')
+
+    function handleOffline() {
+      wasOnline = false
+      notify('You’re offline. Check your connection.', 'error')
+    }
+
+    function handleOnline() {
+      if (!wasOnline) notify('You’re online again.')
+      wasOnline = true
+    }
+
+    function handleVisibilityChange() {
+      if (document.visibilityState === 'visible' && navigator.onLine) handleOnline()
+    }
+
+    window.addEventListener('offline', handleOffline)
+    window.addEventListener('online', handleOnline)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      window.removeEventListener('offline', handleOffline)
+      window.removeEventListener('online', handleOnline)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.clearTimeout(toastTimer.current)
+    }
+  }, [notify])
 
   const showAuth = useCallback((mode = 'login') => {
     navigate(mode === 'register' ? '/signup' : '/login')
