@@ -63,7 +63,7 @@ function Avatar({ profile, size = '' }) {
   )
 }
 
-function Header({ onAuthOpen, onNotificationsOpen, onSearchFocus, onSearchChange, searchValue, notify, unreadCount }) {
+function Header({ onAuthOpen, onNotificationsOpen, onMobileSearch, onSearchFocus, onSearchChange, searchValue, notify, unreadCount }) {
   const { user, profile, logout } = useAuth()
   const navigate = useNavigate()
   const searchInput = useRef(null)
@@ -142,7 +142,7 @@ function Header({ onAuthOpen, onNotificationsOpen, onSearchFocus, onSearchChange
           <kbd>Ctrl K</kbd>
         </label>
         <nav className="topbar-actions" aria-label="Main navigation">
-          <button aria-label="Search people" className="icon-button mobile-search-trigger" onClick={onSearchFocus} type="button"><Search size={18} /></button>
+          <button aria-label="Search people" className="icon-button mobile-search-trigger" onClick={onMobileSearch} type="button"><Search size={18} /></button>
           <Link className="nav-explore" to="/"><Compass size={18} /><span>Explore</span></Link>
           {user ? (
             <>
@@ -326,13 +326,15 @@ function ProfileDetail({ profile, onClose, onConnect, status }) {
   )
 }
 
-function Discover({ configured, user, profile, requests, connections, onAuthOpen, notify, search, onSearchChange }) {
+function Discover({ configured, user, profile, requests, connections, onAuthOpen, notify, search, onSearchChange, searchInputRef }) {
   const navigate = useNavigate()
   const [profiles, setProfiles] = useState([])
   const [cursor, setCursor] = useState(null)
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
+  const [searchingProfiles, setSearchingProfiles] = useState(false)
+  const [allProfilesLoaded, setAllProfilesLoaded] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [location, setLocation] = useState('')
   const [interest, setInterest] = useState('')
@@ -375,6 +377,44 @@ function Discover({ configured, user, profile, requests, connections, onAuthOpen
       })
     return () => { active = false }
   }, [configured])
+
+  const hasSearchTerm = search.trim().length > 0
+  useEffect(() => {
+    if (!hasSearchTerm || loading || allProfilesLoaded || !hasMore || !cursor) return undefined
+
+    let active = true
+    async function loadProfilesForSearch() {
+      setSearchingProfiles(true)
+      let nextCursor = cursor
+      let nextHasMore = hasMore
+      const additionalProfiles = []
+
+      try {
+        while (active && nextHasMore) {
+          const page = await fetchPublicProfiles(nextCursor)
+          additionalProfiles.push(...page.profiles)
+          nextCursor = page.cursor
+          nextHasMore = page.hasMore
+        }
+        if (!active) return
+
+        setProfiles((current) => [
+          ...current,
+          ...additionalProfiles.filter((next) => !current.some((person) => person.uid === next.uid)),
+        ])
+        setCursor(nextCursor)
+        setHasMore(nextHasMore)
+        setAllProfilesLoaded(true)
+      } catch (error) {
+        if (active) notify(error.message || 'Unable to search all profiles.', 'error')
+      } finally {
+        if (active) setSearchingProfiles(false)
+      }
+    }
+
+    loadProfilesForSearch()
+    return () => { active = false }
+  }, [hasSearchTerm, loading, allProfilesLoaded, cursor, hasMore, notify])
 
   const filteredProfiles = useMemo(() => {
     const term = search.trim().toLowerCase()
@@ -464,7 +504,7 @@ function Discover({ configured, user, profile, requests, connections, onAuthOpen
       <section className="discovery-tools" aria-label="Search and filter people">
         <label className="search-field">
           <Search size={19} />
-          <input aria-label="Search people" onChange={(event) => onSearchChange(event.target.value)} placeholder="Search by name, interest, or keyword..." value={search} />
+          <input aria-label="Search people" onChange={(event) => onSearchChange(event.target.value)} placeholder="Search by name, interest, or keyword..." ref={searchInputRef} value={search} />
           {search && <button aria-label="Clear search" onClick={() => onSearchChange('')} type="button"><X size={16} /></button>}
         </label>
         <div className="filter-row">
@@ -492,8 +532,8 @@ function Discover({ configured, user, profile, requests, connections, onAuthOpen
           <div className="state-card"><div className="state-icon"><Globe2 size={21} /></div><h3>Firebase setup needed</h3><p>{firebaseSetupMessage}</p></div>
         ) : loadError ? (
           <div className="state-card"><div className="state-icon"><Globe2 size={21} /></div><h3>Something got in the way</h3><p>{loadError}</p><button className="button button-outline" onClick={loadFirstPage} type="button">Try again</button></div>
-        ) : loading ? (
-          <div className="loading-state"><LoaderCircle className="spin" size={25} /><span>Finding your community…</span></div>
+        ) : loading || searchingProfiles ? (
+          <div className="loading-state"><LoaderCircle className="spin" size={25} /><span>{searchingProfiles ? 'Searching all profiles…' : 'Finding your community…'}</span></div>
         ) : filteredProfiles.length ? (
           <>
             <div className="profile-grid">
@@ -607,6 +647,8 @@ function AppLayout() {
   } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
+  const discoverySearchInput = useRef(null)
+  const focusSearchAfterNavigation = useRef(false)
   const [searchValue, setSearchValue] = useState('')
   const [toast, setToast] = useState(null)
   const [accountData, setAccountData] = useState(EMPTY_ACCOUNT_STATE)
@@ -654,6 +696,23 @@ function AppLayout() {
   const focusDiscoverySearch = useCallback(() => {
     if (location.pathname !== '/') navigate('/')
   }, [location.pathname, navigate])
+
+  const focusMobileDiscoverySearch = useCallback(() => {
+    if (location.pathname !== '/') {
+      focusSearchAfterNavigation.current = true
+      navigate('/')
+      return
+    }
+    discoverySearchInput.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    discoverySearchInput.current?.focus()
+  }, [location.pathname, navigate])
+
+  useEffect(() => {
+    if (location.pathname !== '/' || !focusSearchAfterNavigation.current) return
+    focusSearchAfterNavigation.current = false
+    discoverySearchInput.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    discoverySearchInput.current?.focus()
+  }, [location.pathname])
 
   const updateDiscoverySearch = useCallback((value) => {
     setSearchValue(value)
@@ -758,6 +817,7 @@ function AppLayout() {
       <Header
         onAuthOpen={showAuth}
         onNotificationsOpen={openNotifications}
+        onMobileSearch={focusMobileDiscoverySearch}
         onSearchChange={updateDiscoverySearch}
         onSearchFocus={focusDiscoverySearch}
         searchValue={searchValue}
@@ -768,7 +828,7 @@ function AppLayout() {
         <Sidebar onAuthOpen={showAuth} profile={profile} user={user} />
         <main className={`main-content ${location.pathname === '/account' ? 'account-main' : ''}`}>
           <Routes>
-            <Route element={<Discover configured={configured} connections={connections} notify={notify} onAuthOpen={showAuth} onSearchChange={updateDiscoverySearch} profile={profile} requests={requests} search={searchValue} user={user} />} path="/" />
+            <Route element={<Discover configured={configured} connections={connections} notify={notify} onAuthOpen={showAuth} onSearchChange={updateDiscoverySearch} profile={profile} requests={requests} search={searchValue} searchInputRef={discoverySearchInput} user={user} />} path="/" />
             <Route element={user && emailVerified ? <AccountDashboard connections={connections} notify={notify} profile={profile} requests={requests} /> : <Navigate replace to="/login" />} path="/account" />
             <Route element={<Navigate replace to="/" />} path="*" />
           </Routes>
