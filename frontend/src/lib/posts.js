@@ -2,8 +2,8 @@ import {
   collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, limit, onSnapshot, orderBy,
   query, runTransaction, serverTimestamp, setDoc, startAfter, updateDoc, where, writeBatch,
 } from 'firebase/firestore'
-import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage'
-import { db, storage } from '../firebase/firebase'
+import { db } from '../firebase/firebase'
+import { deleteMedia, uploadMedia } from './media'
 
 const POST_LIMIT = 30
 export const MAX_POST_MEDIA = 5
@@ -11,10 +11,6 @@ export const MAX_IMAGE_SIZE = 10 * 1024 * 1024
 export const MAX_VIDEO_SIZE = 50 * 1024 * 1024
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
 const VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime'])
-
-function safeFileName(name) {
-  return name.normalize('NFKD').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120) || 'attachment'
-}
 
 function pageFromSnapshot(snapshot) {
   return {
@@ -78,15 +74,13 @@ export async function createPost(profile, content, files = []) {
     const attachments = []
     for (const [index, file] of files.entries()) {
       const isImage = IMAGE_TYPES.has(file.type)
-      const path = `postMedia/${profile.uid}/${postRef.id}/${index}_${safeFileName(file.name)}`
-      const objectRef = ref(storage, path)
-      await uploadBytes(objectRef, file, { contentType: file.type })
-      uploadedPaths.push(path)
+      const uploaded = await uploadMedia(file, { purpose: 'post', postId: postRef.id, index })
+      uploadedPaths.push(uploaded.path)
       attachments.push({
         name: file.name.slice(0, 120),
-        path,
+        path: uploaded.path,
         type: isImage ? 'image' : 'video',
-        url: await getDownloadURL(objectRef),
+        url: uploaded.url,
       })
     }
 
@@ -101,7 +95,11 @@ export async function createPost(profile, content, files = []) {
       updatedAt: serverTimestamp(),
     })
   } catch (error) {
-    await Promise.allSettled(uploadedPaths.map((path) => deleteObject(ref(storage, path))))
+    try {
+      await deleteMedia(uploadedPaths)
+    } catch (cleanupError) {
+      console.error('Unable to clean up uploaded post media.', cleanupError)
+    }
     throw error
   }
 }
@@ -134,7 +132,11 @@ export async function removePost(postId) {
     await batch.commit()
   }
   await deleteDoc(postRef)
-  await Promise.allSettled(paths.map((path) => deleteObject(ref(storage, path))))
+  try {
+    await deleteMedia(paths)
+  } catch (error) {
+    console.error('Unable to remove media for the deleted post.', error)
+  }
 }
 
 export async function getPostEngagementCounts(postId) {

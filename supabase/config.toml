@@ -1,0 +1,4 @@
+project_id = "people-connect"
+
+[functions.media]
+verify_jwt = false

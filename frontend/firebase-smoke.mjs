@@ -210,6 +210,7 @@ async function main() {
       url: await getDownloadURL(mediaUpload.ref),
     })
   }
+  postAttachments[0].url = `https://peopleconnecttest.supabase.co/storage/v1/object/public/community-post-images/${postMediaPath}`
   await updateDoc(ownPost, {
     attachments: postAttachments,
     updatedAt: serverTimestamp(),

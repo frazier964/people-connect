@@ -9,7 +9,6 @@ const {
 } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { FieldValue, getFirestore } = require("firebase-admin/firestore");
-const { getStorage } = require("firebase-admin/storage");
 
 const projectId = process.env.FIREBASE_PROJECT_ID || "people-connect-dee79";
 const defaultServiceAccountPath = path.resolve(__dirname, "../../serviceAccountKey.json");
@@ -28,13 +27,11 @@ if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
 
 const appOptions = {
   projectId,
-  storageBucket: process.env.FIREBASE_STORAGE_BUCKET || `${projectId}.firebasestorage.app`,
 };
 if (credential) appOptions.credential = credential;
 
 const firebaseApp = getApps().length ? getApps()[0] : initializeApp(appOptions);
 const db = getFirestore(firebaseApp);
 const auth = getAuth(firebaseApp);
-const storage = getStorage(firebaseApp);
 
-module.exports = { firebaseApp, db, auth, storage, FieldValue };
+module.exports = { firebaseApp, db, auth, FieldValue };

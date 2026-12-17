@@ -11,13 +11,15 @@
                     "test:firebase":  "npm --prefix ../backend test"
                 },
     "dependencies":  {
+                         "@supabase/supabase-js":  "^2.120.1",
                          "@tailwindcss/vite":  "^4.3.5",
                          "firebase":  "^13.5.0",
                          "lucide-react":  "^1.89.0",
                          "react":  "^19.3.1",
                          "react-dom":  "^19.3.1",
                          "react-router-dom":  "^7.18.7",
-                         "tailwindcss":  "^4.3.5"
+                         "tailwindcss":  "^4.3.5",
+                         "tus-js-client":  "^4.3.1"
                      },
     "devDependencies":  {
                             "@types/react":  "^19.3.0",

@@ -163,7 +163,7 @@ service cloud.firestore {
         && attachment.type in ['image', 'video']
         && attachment.url is string
         && attachment.url.size() <= 2048
-        && attachment.url.matches('^(https://firebasestorage.googleapis.com/|http://127\\.0\\.0\\.1:9199/).*');
+        && attachment.url.matches('^(https://firebasestorage.googleapis.com/|http://127\\.0\\.0\\.1:9199/|https://[A-Za-z0-9-]+\\.supabase\\.co/storage/v1/object/public/community-post-(images|videos)/).*');
     }
 
     function validPostAttachments(post, userId, postId) {

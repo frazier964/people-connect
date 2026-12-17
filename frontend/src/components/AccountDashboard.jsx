@@ -3,16 +3,16 @@ import { deleteUser, EmailAuthProvider, reauthenticateWithCredential } from 'fir
 import {
   collection, collectionGroup, doc, getDoc, getDocs, query, where, writeBatch,
 } from 'firebase/firestore'
-import { deleteObject, getDownloadURL, listAll, ref, uploadBytes } from 'firebase/storage'
 import {
   ArrowLeft, ArrowUpRight, Bell, CalendarDays, Check, CheckCircle2, X, ChevronRight, Clock3,
   Compass, Eye, EyeOff, FileText, Globe2, Home, ImagePlus, LoaderCircle, LockKeyhole, Mail, MapPin,
   Phone, Settings, ShieldCheck, Sparkles, Tag, Trash2, UserRound, UsersRound,
 } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { auth, db, storage } from '../firebase/firebase'
+import { auth, db } from '../firebase/firebase'
 import { useAuth } from '../context/auth'
 import { isValidUsername, normalizeUsername, parseCommaSeparatedList } from '../lib/profileValues'
+import { deleteMedia, deleteUserMedia, uploadMedia } from '../lib/media'
 import {
   fetchProfilesByIds, removeConnection, updateConnectionRequest,
 } from '../lib/connections'
@@ -163,12 +163,11 @@ function ProfileEditor({ onCompletionChange, profile, notify }) {
     setAvatar({ file, preview })
     setDirty(true)
     setUploading(true)
-    let uploadedAvatarRef = null
+    let uploadedAvatarPath = ''
     try {
-      const imageName = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`
-      uploadedAvatarRef = ref(storage, `profilePictures/${uid}/${imageName}`)
-      await uploadBytes(uploadedAvatarRef, file, { contentType: file.type })
-      const avatarUrl = await getDownloadURL(uploadedAvatarRef)
+      const uploaded = await uploadMedia(file, { purpose: 'avatar' })
+      uploadedAvatarPath = uploaded.path
+      const avatarUrl = uploaded.url
       const nextProfile = await saveProfile({ avatarUrl, isPublic: true, showAvatar: true })
       setDraft((current) => ({
         profile: nextProfile,
@@ -177,7 +176,13 @@ function ProfileEditor({ onCompletionChange, profile, notify }) {
       setAvatar(null)
       notify('Your photo is saved and visible on your public profile.')
     } catch (error) {
-      if (uploadedAvatarRef) await deleteObject(uploadedAvatarRef).catch(() => {})
+      if (uploadedAvatarPath) {
+        try {
+          await deleteMedia([uploadedAvatarPath])
+        } catch (cleanupError) {
+          console.error('Unable to clean up the failed profile photo upload.', cleanupError)
+        }
+      }
       setAvatar(null)
       notify(error.message || 'Unable to save your profile photo.', 'error')
     } finally {
@@ -418,14 +423,12 @@ function AccountSettings({ profile, notify, setTab }) {
         getDocs(query(collectionGroup(db, 'comments'), where('authorId', '==', uid))),
         getDocs(query(collectionGroup(db, 'reactions'), where('userId', '==', uid))),
       ])
-      const [postChildren, savedPostSnapshot, avatarFiles, postMediaListings] = await Promise.all([
+      const [postChildren, savedPostSnapshot] = await Promise.all([
         Promise.all(postSnapshot.docs.flatMap((post) => [
           getDocs(collection(db, 'posts', post.id, 'comments')),
           getDocs(collection(db, 'posts', post.id, 'reactions')),
         ])),
         getDocs(collection(db, 'users', uid, 'savedPosts')),
-        listAll(ref(storage, `profilePictures/${uid}`)),
-        Promise.all(postSnapshot.docs.map((post) => listAll(ref(storage, `postMedia/${uid}/${post.id}`)))),
       ])
       const username = normalizeUsername(profile?.username || '')
       const usernameRef = username ? doc(db, 'usernames', username) : null
@@ -447,19 +450,12 @@ function AccountSettings({ profile, notify, setTab }) {
         doc(db, 'publicProfiles', uid),
       ]
       const uniqueDeleteRefs = [...new Map(deleteRefs.map((item) => [item.path, item])).values()]
-      const mediaFiles = [
-        ...avatarFiles.items,
-        ...postMediaListings.flatMap((listing) => listing.items),
-      ]
       for (let index = 0; index < uniqueDeleteRefs.length; index += 450) {
         const batch = writeBatch(db)
         uniqueDeleteRefs.slice(index, index + 450).forEach((item) => batch.delete(item))
         await batch.commit()
       }
-      const mediaCleanup = await Promise.allSettled(mediaFiles.map((fileRef) => deleteObject(fileRef)))
-      const mediaCleanupError = mediaCleanup.find((result) => result.status === 'rejected'
-        && result.reason?.code !== 'storage/object-not-found')
-      if (mediaCleanupError) throw mediaCleanupError.reason
+      await deleteUserMedia()
       await deleteUser(auth.currentUser)
     } catch (error) {
       notify(error.message || 'Unable to delete your account. Please try again.', 'error')
