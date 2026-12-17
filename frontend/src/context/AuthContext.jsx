@@ -70,6 +70,39 @@ function makeProfileDocument(user, details = {}) {
   return profile
 }
 
+function recoverProfileFromPublicDocument(user, publicProfile) {
+  const has = (field) => Object.prototype.hasOwnProperty.call(publicProfile, field)
+  return {
+    uid: user.uid,
+    email: user.email || '',
+    fullName: publicProfile.fullName || user.displayName || '',
+    role: 'user',
+    username: publicProfile.username || '',
+    bio: publicProfile.bio || '',
+    phone: publicProfile.phone || '',
+    location: publicProfile.location || '',
+    profession: publicProfile.profession || '',
+    skills: publicProfile.skills || [],
+    availability: publicProfile.availability || '',
+    preferredDays: publicProfile.preferredDays || [],
+    preferredTime: publicProfile.preferredTime || '',
+    interests: publicProfile.interests || [],
+    avatarUrl: publicProfile.avatarUrl || user.photoURL || '',
+    showBio: has('bio'),
+    showPhone: has('phone'),
+    showEmail: has('email') && publicProfile.email === user.email,
+    showLocation: has('location'),
+    showProfession: has('profession'),
+    showSkills: has('skills'),
+    showSchedule: has('availability') || has('preferredDays') || has('preferredTime'),
+    showInterests: has('interests'),
+    showAvatar: has('avatarUrl'),
+    isPublic: publicProfile.isPublic === true,
+    createdAt: publicProfile.createdAt,
+    updatedAt: publicProfile.updatedAt,
+  }
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [profile, setProfile] = useState(null)
@@ -121,9 +154,11 @@ export function AuthProvider({ children }) {
     loading,
     configured: isFirebaseConfigured,
     refreshProfile: async () => {
-      if (!user) return
+      if (!user) return null
       const profileSnapshot = await getDoc(doc(db, 'users', user.uid))
-      setProfile(profileSnapshot.exists() ? profileSnapshot.data() : null)
+      const nextProfile = profileSnapshot.exists() ? profileSnapshot.data() : null
+      setProfile(nextProfile)
+      return nextProfile
     },
     refreshAuthUser: async () => {
       const currentUser = auth.currentUser
@@ -215,13 +250,70 @@ export function AuthProvider({ children }) {
         throw usernameError('auth/email-not-verified', 'Verify your email, then sign out and back in before saving your profile.')
       }
       setEmailVerified(true)
-      const username = normalizeUsername(updates.username ?? profile?.username ?? '')
+      // Build the save from Firestore's latest copy so fields omitted from the
+      // form (and the original creation/terms timestamps) are never replaced
+      // by stale or incomplete React state.
+      const profileRef = doc(db, 'users', user.uid)
+      const publicProfileRef = doc(db, 'publicProfiles', user.uid)
+      const currentProfileSnapshot = await getDoc(profileRef)
+      let currentProfile = currentProfileSnapshot.exists() ? currentProfileSnapshot.data() : null
+      if (!currentProfile) {
+        const publicProfileSnapshot = await getDoc(publicProfileRef)
+        const recovered = publicProfileSnapshot.exists()
+          ? recoverProfileFromPublicDocument(user, publicProfileSnapshot.data())
+          : {}
+        const recoveryUsername = normalizeUsername(updates.username ?? recovered.username ?? '')
+        if (!isValidUsername(recoveryUsername)) {
+          throw usernameError('username/invalid', 'Add a valid username before saving your profile.')
+        }
+        const privateProfile = makeProfileDocument(user, {
+          ...recovered,
+          ...updates,
+          role: 'user',
+          username: recoveryUsername,
+          createdAt: recovered.createdAt || serverTimestamp(),
+          termsAcceptedAt: serverTimestamp(),
+          isPublic: false,
+          showBio: false,
+          showPhone: false,
+          showEmail: false,
+          showLocation: false,
+          showProfession: false,
+          showSkills: false,
+          showSchedule: false,
+          showInterests: false,
+          showAvatar: false,
+        })
+        const recoveryClaimRef = doc(db, 'usernames', recoveryUsername)
+        // Recreate missing records through the same verified, private-by-
+        // default transaction used for new accounts. The form supplies the
+        // profile details when both Firestore profile documents are absent.
+        await runTransaction(db, async (transaction) => {
+          const [existingProfile, usernameClaim] = await Promise.all([
+            transaction.get(profileRef),
+            transaction.get(recoveryClaimRef),
+          ])
+          if (existingProfile.exists()) return
+          if (usernameClaim.exists() && usernameClaim.data().uid !== user.uid) {
+            throw usernameError('username/already-exists', 'That username is already taken. Please choose another.')
+          }
+          if (!usernameClaim.exists()) {
+            transaction.set(recoveryClaimRef, { uid: user.uid, createdAt: serverTimestamp() })
+          }
+          transaction.set(profileRef, privateProfile)
+          transaction.set(publicProfileRef, publicProfileFrom(privateProfile))
+        })
+        const restoredSnapshot = await getDoc(profileRef)
+        if (!restoredSnapshot.exists()) throw new Error('Your profile could not be restored. Please try again.')
+        currentProfile = restoredSnapshot.data()
+      }
+      const username = normalizeUsername(updates.username ?? currentProfile.username ?? '')
       if (!isValidUsername(username)) {
         throw usernameError('username/invalid', 'Use a username with 3–100 letters, numbers, dots, underscores, or hyphens.')
       }
-      const currentUsername = normalizeUsername(profile?.username || '')
+      const currentUsername = normalizeUsername(currentProfile.username || '')
       const nextProfile = makeProfileDocument(user, {
-        ...profile,
+        ...currentProfile,
         ...updates,
         role: 'user',
         username,
@@ -242,11 +334,13 @@ export function AuthProvider({ children }) {
         if (previousClaim?.exists() && previousClaim.data().uid === user.uid) {
           transaction.delete(previousClaimRef)
         }
-        transaction.set(doc(db, 'users', user.uid), nextProfile)
+        transaction.set(profileRef, nextProfile)
         transaction.set(doc(db, 'publicProfiles', user.uid), publicProfileFrom(nextProfile))
       })
-      setProfile(nextProfile)
-      return nextProfile
+      const savedProfileSnapshot = await getDoc(profileRef)
+      const savedProfile = savedProfileSnapshot.exists() ? savedProfileSnapshot.data() : nextProfile
+      setProfile(savedProfile)
+      return savedProfile
     },
   }), [user, profile, emailVerified, registrationPending, loading])
 

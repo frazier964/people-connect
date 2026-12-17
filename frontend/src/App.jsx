@@ -500,7 +500,6 @@ function Discover({ configured, user, profile, requests, connections, onAuthOpen
           <span className="art-spark art-spark-one">✳</span><span className="art-spark art-spark-two">✦</span>
         </div>
       </section>
-      <PostFeed configured={configured} notify={notify} profile={profile} user={user} />
       <section className="discovery-tools" aria-label="Search and filter people">
         <label className="search-field">
           <Search size={19} />
@@ -551,6 +550,7 @@ function Discover({ configured, user, profile, requests, connections, onAuthOpen
           </div>
         )}
       </section>
+      <PostFeed configured={configured} notify={notify} profile={profile} user={user} />
       {selectedProfile && <ProfileDetail onClose={() => setSelectedProfile(null)} onConnect={connect} profile={selectedProfile} status={getStatus(selectedProfile.uid)} />}
     </>
   )

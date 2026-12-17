@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, Edit3, Globe2, Image, LoaderCircle, MessageCircle, MessageSquareText, MoreHorizontal, Plus, Send, ThumbsUp, Trash2, Video, X } from 'lucide-react'
+import { useAuth } from '../context/auth'
 import {
   createComment, createPost, editComment, editPost, fetchMorePosts, getPostEngagementCounts,
   MAX_IMAGE_SIZE, MAX_POST_MEDIA, MAX_VIDEO_SIZE, removeComment, removePost, reportPost,
@@ -290,6 +291,7 @@ function PostCard({ post, user, profile, notify }) {
 }
 
 export default function PostFeed({ configured, user, profile, notify }) {
+  const { refreshProfile } = useAuth()
   const [posts, setPosts] = useState([])
   const [cursor, setCursor] = useState(null)
   const [hasMore, setHasMore] = useState(false)
@@ -344,17 +346,15 @@ export default function PostFeed({ configured, user, profile, notify }) {
 
   async function submitPost(event) {
     event.preventDefault()
-    if (!profile) {
-      notify('Your profile is still loading. Please try again.', 'error')
-      return
-    }
     if (files.length > 0 && !mediaPermissionConfirmed) {
       notify('Confirm that you have permission to publish these photos or videos.', 'error')
       return
     }
     setSubmitting(true)
     try {
-      await createPost(profile, content, files.map((item) => item.file))
+      const postProfile = profile?.uid === user?.uid ? profile : await refreshProfile()
+      if (!postProfile) throw new Error('We could not load your saved profile. Refresh the page and try again.')
+      await createPost(postProfile, content, files.map((item) => item.file))
       setContent('')
       files.forEach((item) => previewUrls.current.delete(item.url) && URL.revokeObjectURL(item.url))
       setFiles([])

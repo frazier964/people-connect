@@ -5,7 +5,7 @@ import {
 } from 'firebase/firestore'
 import { deleteObject, getDownloadURL, listAll, ref, uploadBytes } from 'firebase/storage'
 import {
-  ArrowUpRight, Bell, CalendarDays, Check, CheckCircle2, X, ChevronRight, Clock3,
+  ArrowLeft, ArrowUpRight, Bell, CalendarDays, Check, CheckCircle2, X, ChevronRight, Clock3,
   Compass, Eye, EyeOff, FileText, Globe2, Home, ImagePlus, LoaderCircle, LockKeyhole, Mail, MapPin,
   Phone, Settings, ShieldCheck, Sparkles, Tag, Trash2, UserRound, UsersRound,
 } from 'lucide-react'
@@ -90,18 +90,6 @@ function profileFormFrom(profile) {
   }
 }
 
-function profilePictureStoragePath(url, uid) {
-  if (!url || !uid) return ''
-  try {
-    const encodedPath = new URL(url).pathname.split('/o/')[1]
-    if (!encodedPath) return ''
-    const objectPath = decodeURIComponent(encodedPath)
-    return objectPath.startsWith(`profilePictures/${uid}/`) ? objectPath : ''
-  } catch {
-    return ''
-  }
-}
-
 function ProfileEditor({ onCompletionChange, profile, notify }) {
   const { saveProfile } = useAuth()
   const [draft, setDraft] = useState(() => ({ profile, values: profileFormFrom(profile) }))
@@ -157,6 +145,7 @@ function ProfileEditor({ onCompletionChange, profile, notify }) {
   async function uploadAvatar(event) {
     const file = event.target.files?.[0]
     if (!file) return
+    event.target.value = ''
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       notify('Choose a JPG, PNG, or WebP image.', 'error')
       return
@@ -165,10 +154,35 @@ function ProfileEditor({ onCompletionChange, profile, notify }) {
       notify('Images must be smaller than 5 MB.', 'error')
       return
     }
-    setAvatar({ file, preview: URL.createObjectURL(file) })
+    const uid = auth.currentUser?.uid
+    if (!uid) {
+      notify('Sign in again before saving your profile photo.', 'error')
+      return
+    }
+    const preview = URL.createObjectURL(file)
+    setAvatar({ file, preview })
     setDirty(true)
-    updateDraft((current) => ({ ...current, isPublic: true, showAvatar: true }))
-    event.target.value = ''
+    setUploading(true)
+    let uploadedAvatarRef = null
+    try {
+      const imageName = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`
+      uploadedAvatarRef = ref(storage, `profilePictures/${uid}/${imageName}`)
+      await uploadBytes(uploadedAvatarRef, file, { contentType: file.type })
+      const avatarUrl = await getDownloadURL(uploadedAvatarRef)
+      const nextProfile = await saveProfile({ avatarUrl, isPublic: true, showAvatar: true })
+      setDraft((current) => ({
+        profile: nextProfile,
+        values: { ...current.values, isPublic: true, showAvatar: true },
+      }))
+      setAvatar(null)
+      notify('Your photo is saved and visible on your public profile.')
+    } catch (error) {
+      if (uploadedAvatarRef) await deleteObject(uploadedAvatarRef).catch(() => {})
+      setAvatar(null)
+      notify(error.message || 'Unable to save your profile photo.', 'error')
+    } finally {
+      setUploading(false)
+    }
   }
 
   async function submit(event) {
@@ -182,42 +196,15 @@ function ProfileEditor({ onCompletionChange, profile, notify }) {
       return
     }
     setSaving(true)
-    let uploadedAvatarRef = null
     try {
-      let updates = getProfileUpdates()
-      if (avatarFile) {
-        const uid = auth.currentUser?.uid
-        if (!uid) throw new Error('Sign in again before saving your profile photo.')
-        setUploading(true)
-        const imageName = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`
-        uploadedAvatarRef = ref(storage, `profilePictures/${uid}/${imageName}`)
-        await uploadBytes(uploadedAvatarRef, avatarFile, { contentType: avatarFile.type })
-        updates = {
-          ...updates,
-          avatarUrl: await getDownloadURL(uploadedAvatarRef),
-          isPublic: true,
-          showAvatar: true,
-        }
-      }
-      const previousAvatarPath = profilePictureStoragePath(profile?.avatarUrl, auth.currentUser?.uid)
-      const nextProfile = await saveProfile(updates)
-      if (uploadedAvatarRef && previousAvatarPath && previousAvatarPath !== uploadedAvatarRef.fullPath) {
-        deleteObject(ref(storage, previousAvatarPath)).catch((error) => {
-          console.warn('Saved the new profile photo but could not remove the previous file.', error)
-        })
-      }
+      const nextProfile = await saveProfile(getProfileUpdates())
       setDraft({ profile: nextProfile, values: profileFormFrom(nextProfile) })
       setDirty(false)
-      setAvatar(null)
       notify('Your profile has been saved.')
     } catch (error) {
-      if (uploadedAvatarRef) {
-        await deleteObject(uploadedAvatarRef).catch(() => {})
-      }
       notify(error.message || 'Unable to save your profile.', 'error')
     } finally {
       setSaving(false)
-      setUploading(false)
     }
   }
 
@@ -240,10 +227,9 @@ function ProfileEditor({ onCompletionChange, profile, notify }) {
         <small>{completion === 100 ? 'Your profile is complete.' : 'Complete the name, username, bio, location, interests, and availability fields.'}</small>
       </section>
       <section className="editor-section photo-editor" id="profile-photo">
-        <div className="section-title"><span className="settings-icon"><ImagePlus size={17} /></span><div><h3>Your photo</h3><p>Make your profile feel like you.</p></div></div>
+        <div className="section-title"><span className="settings-icon"><ImagePlus size={17} /></span><div><h3>Your photo</h3><p>Make your profile feel like you.</p></div><div className="photo-upload-area"><label className={`button button-outline upload-button${saving || uploading ? ' disabled' : ''}`}>{uploading ? <LoaderCircle className="spin" size={15} /> : <ImagePlus size={15} />} {uploading ? 'Saving photo…' : avatarFile ? 'Choose a different photo' : 'Upload a photo'}<input accept="image/jpeg,image/png,image/webp" disabled={saving || uploading} hidden onChange={uploadAvatar} type="file" /></label><small>JPG, PNG or WebP · max 5 MB</small>{avatarFile && <small className="photo-save-note">Your photo is being saved to your public profile.</small>}</div></div>
         <div className="photo-control">
           <ProfileAvatar large profile={avatarPreview ? { ...profile, avatarUrl: avatarPreview } : profile} />
-          <div><label className={`button button-outline upload-button${saving ? ' disabled' : ''}`}>{uploading ? <LoaderCircle className="spin" size={15} /> : <ImagePlus size={15} />} {uploading ? 'Saving photo…' : avatarFile ? 'Choose a different photo' : 'Upload a photo'}<input accept="image/jpeg,image/png,image/webp" disabled={saving} hidden onChange={uploadAvatar} type="file" /></label><small>JPG, PNG or WebP · max 5 MB</small>{avatarFile && <small className="photo-save-note">Your photo and profile visibility will update when you select Save changes.</small>}</div>
         </div>
       </section>
 
@@ -285,7 +271,7 @@ function ProfileEditor({ onCompletionChange, profile, notify }) {
           <label className="privacy-option"><span className="privacy-option-icon"><ImagePlus size={17} /></span><span className="privacy-option-copy"><strong>Show my profile photo</strong><small>Display your uploaded photo publicly.</small></span><input checked={form.showAvatar} name="showAvatar" onChange={update} type="checkbox" /><i className="toggle-switch" /></label>
         </div>
       </section>
-      <div className="form-actions"><span>Your changes only update your profile.</span><button className="button button-primary" disabled={saving} type="submit">{saving ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />} Save changes</button></div>
+      <div className="form-actions"><span>Your changes only update your profile.</span><button className="button button-primary" disabled={saving || uploading} type="submit">{saving ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />} Save changes</button></div>
       </form>
     </div>
   )
@@ -317,7 +303,7 @@ function Overview({ profile, connections, requests, setTab }) {
   )
 }
 
-function RequestList({ requests, notify }) {
+function RequestList({ requests, notify, view, onViewChange }) {
   const [people, setPeople] = useState({})
   const [busyId, setBusyId] = useState('')
   const incoming = requests.incoming ?? EMPTY_LIST
@@ -343,26 +329,33 @@ function RequestList({ requests, notify }) {
     }
   }
 
+  if (!view) return (
+    <div className="request-destinations">
+      <button className="request-destination-card request-inbox-card" onClick={() => onViewChange('inbox')} type="button">
+        <span className="request-destination-icon"><Bell size={20} /></span><span className="request-destination-copy"><small>IN YOUR INBOX</small><strong>Received requests</strong><span>People who would like to connect with you.</span></span><span className="request-destination-count">{incoming.length}</span><ArrowUpRight className="request-destination-arrow" size={18} />
+      </button>
+      <button className="request-destination-card request-sent-card" onClick={() => onViewChange('sent')} type="button">
+        <span className="request-destination-icon"><UsersRound size={20} /></span><span className="request-destination-copy"><small>WAITING ON A REPLY</small><strong>Sent requests</strong><span>Requests you have sent to other people.</span></span><span className="request-destination-count">{outgoing.length}</span><ArrowUpRight className="request-destination-arrow" size={18} />
+      </button>
+    </div>
+  )
+
+  const isInbox = view === 'inbox'
+  const selectedRequests = isInbox ? incoming : outgoing
   return (
-    <div className="requests-content">
+    <div className="requests-content request-detail-page">
+      <button className="request-back-button" onClick={() => onViewChange('')} type="button"><ArrowLeft size={16} /> All requests</button>
+      <section className="request-detail-intro"><p className="eyebrow">{isInbox ? 'IN YOUR INBOX' : 'WAITING ON A REPLY'}</p><h2>{isInbox ? 'Received requests' : 'Sent requests'} <span className="count-badge">{selectedRequests.length}</span></h2><p>{isInbox ? 'Review people who would like to connect with you.' : 'Keep track of the people you have invited to connect.'}</p></section>
       <section className="account-panel request-group">
-        <div className="panel-heading"><div><p className="eyebrow">IN YOUR INBOX</p><h3>Received requests <span className="count-badge">{incoming.length}</span></h3></div></div>
-        {incoming.length ? incoming.map((request) => {
-          const person = people[request.senderId] || { fullName: 'People Connect member' }
-          return <div className="request-row" key={request.id}><ProfileAvatar profile={person} /><div className="request-person"><strong>{person.fullName}</strong><small>@{person.username || 'member'} wants to connect</small></div><div className="request-actions"><button className="button button-primary small-button" disabled={busyId === request.id} onClick={() => respond(request, 'accepted')} type="button">{busyId === request.id ? <LoaderCircle className="spin" size={15} /> : <Check size={15} />} Accept</button><button aria-label={`Decline request from ${person.fullName}`} className="icon-button" disabled={busyId === request.id} onClick={() => respond(request, 'rejected')} type="button"><X size={17} /></button></div></div>
-        }) : <div className="empty-inline"><Bell size={18} /><span>No new requests just yet.</span></div>}
-      </section>
-      <section className="account-panel request-group">
-        <div className="panel-heading"><div><p className="eyebrow">WAITING ON A REPLY</p><h3>Sent requests <span className="count-badge">{outgoing.length}</span></h3></div></div>
-        {outgoing.length ? outgoing.map((request) => {
-          const person = people[request.recipientId] || { fullName: 'People Connect member' }
-          return <div className="request-row" key={request.id}><ProfileAvatar profile={person} /><div className="request-person"><strong>{person.fullName}</strong><small>@{person.username || 'member'} · Pending</small></div><button className="button button-outline small-button" disabled={busyId === request.id} onClick={() => respond(request, 'canceled')} type="button">Cancel request</button></div>
-        }) : <div className="empty-inline"><UsersRound size={18} /><span>You haven’t sent a request yet.</span></div>}
+        {selectedRequests.length ? selectedRequests.map((request) => {
+          const personId = isInbox ? request.senderId : request.recipientId
+          const person = people[personId] || { fullName: 'People Connect member' }
+          return <div className="request-row" key={request.id}><ProfileAvatar profile={person} /><div className="request-person"><strong>{person.fullName}</strong><small>@{person.username || 'member'}{isInbox ? ' wants to connect' : ' · Waiting for a reply'}</small></div>{isInbox ? <div className="request-actions"><button className="button button-primary small-button" disabled={busyId === request.id} onClick={() => respond(request, 'accepted')} type="button">{busyId === request.id ? <LoaderCircle className="spin" size={15} /> : <Check size={15} />} Accept</button><button aria-label={`Decline request from ${person.fullName}`} className="icon-button request-decline-button" disabled={busyId === request.id} onClick={() => respond(request, 'rejected')} type="button"><X size={17} /></button></div> : <button className="button button-outline small-button" disabled={busyId === request.id} onClick={() => respond(request, 'canceled')} type="button">Cancel request</button>}</div>
+        }) : <div className="request-empty-state"><span className="request-empty-icon">{isInbox ? <Bell size={21} /> : <UsersRound size={21} />}</span><h3>{isInbox ? 'Your inbox is clear.' : 'No requests are waiting.'}</h3><p>{isInbox ? 'New connection requests will show up here.' : 'When you invite someone to connect, you can follow it here.'}</p></div>}
       </section>
     </div>
   )
 }
-
 function ConnectionsList({ connections, notify }) {
   const [people, setPeople] = useState([])
   const [busyId, setBusyId] = useState('')
@@ -504,6 +497,7 @@ export default function AccountDashboard({ connections, notify, profile, request
   const [profileCompletionOverride, setProfileCompletionOverride] = useState(null)
   const selectedTab = TABS.some((tab) => tab.id === searchParams.get('tab')) ? searchParams.get('tab') : 'overview'
   const currentTab = selectedTab
+  const requestView = ['inbox', 'sent'].includes(searchParams.get('view')) ? searchParams.get('view') : ''
   const completionOverride = profileCompletionOverride?.profile === profile
     ? profileCompletionOverride.value
     : null
@@ -517,7 +511,13 @@ export default function AccountDashboard({ connections, notify, profile, request
     setSearchParams(tab === 'overview' ? {} : { tab })
   }
 
-  const heading = TABS.find((tab) => tab.id === currentTab)?.label
+  function changeRequestView(view) {
+    setSearchParams(view ? { tab: 'requests', view } : { tab: 'requests' })
+  }
+
+  const heading = currentTab === 'requests' && requestView
+    ? requestView === 'inbox' ? 'Inbox' : 'Sent requests'
+    : TABS.find((tab) => tab.id === currentTab)?.label
   const incomingCount = requests?.incoming?.length ?? 0
   return (
     <div className="dashboard">
@@ -533,11 +533,12 @@ export default function AccountDashboard({ connections, notify, profile, request
       <section className="dashboard-main" aria-label="Account dashboard">
         <div className="dashboard-heading"><div><p className="eyebrow">YOUR SPACE</p><h1>{heading}</h1><p>Everything you need to build the connections that matter.</p></div><div className="dashboard-avatar"><ProfileAvatar profile={profile} /></div></div>
         <div className="dashboard-mobile-profile"><ProfileSummary completionOverride={completionOverride} profile={profile} setTab={changeTab} /></div>
-        <div className="dashboard-panel">
+        <div className={`dashboard-panel${currentTab === 'profile' ? ' profile-tab-panel' : currentTab === 'requests' ? ' requests-tab-panel' : ''}`}>
+          {currentTab === 'profile' && <section className="profile-editor-intro"><span className="profile-editor-intro-icon"><UserRound size={20} /></span><div><p className="eyebrow">YOUR PROFILE</p><h2>Let people get to know you.</h2><p>Build a profile that feels like you. Choose what appears in discovery and keep the rest private.</p></div><span className="profile-editor-intro-badge"><ShieldCheck size={15} /> You control what’s shared</span></section>}
           {currentTab === 'overview' && <Overview connections={connections} profile={profile} requests={requests} setTab={changeTab} />}
           {currentTab === 'profile' && <ProfileEditor onCompletionChange={updateProfileCompletion} notify={notify} profile={profile} />}
           {currentTab === 'connections' && <ConnectionsList connections={connections} notify={notify} />}
-          {currentTab === 'requests' && <RequestList notify={notify} requests={requests} />}
+          {currentTab === 'requests' && <RequestList notify={notify} onViewChange={changeRequestView} requests={requests} view={requestView} />}
           {currentTab === 'settings' && <AccountSettings notify={notify} profile={profile} setTab={changeTab} />}
         </div>
       </section>

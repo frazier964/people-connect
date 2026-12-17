@@ -284,7 +284,43 @@ async function main() {
   await deleteDoc(savedPostRef)
   await deleteDoc(reportRef)
   assert.equal((await getDoc(reportRef)).exists(), false)
-  console.log('Firebase emulator smoke tests passed: registration, verification, profile privacy and projection, profile/post media listing, post reactions, comments, saved posts, private report ownership/deletion, and password reset.')
+
+  // A verified owner can restore missing private/public profile records and
+  // the username claim from their saved profile details.
+  const recoveryPrivateRef = doc(db, 'users', first.user.uid)
+  const recoveryPublicRef = doc(db, 'publicProfiles', first.user.uid)
+  const recoveryPrivateData = (await getDoc(recoveryPrivateRef)).data()
+  const recoveryClaimRef = doc(db, 'usernames', recoveryPrivateData.username)
+  await deleteDoc(recoveryPrivateRef)
+  await deleteDoc(recoveryPublicRef)
+  await deleteDoc(recoveryClaimRef)
+  const recoveredProfile = {
+    ...recoveryPrivateData,
+    createdAt: serverTimestamp(),
+    isPublic: false,
+    showBio: false,
+    showPhone: false,
+    showEmail: false,
+    showLocation: false,
+    showProfession: false,
+    showSkills: false,
+    showSchedule: false,
+    showInterests: false,
+    showAvatar: false,
+    termsAcceptedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }
+  await runTransaction(db, async (transaction) => {
+    const usernameClaim = await transaction.get(recoveryClaimRef)
+    assert.equal(usernameClaim.exists(), false)
+    transaction.set(recoveryClaimRef, { uid: first.user.uid, createdAt: serverTimestamp() })
+    transaction.set(recoveryPrivateRef, recoveredProfile)
+    transaction.set(recoveryPublicRef, publicProfileFrom(recoveredProfile))
+  })
+  assert.equal((await getDoc(recoveryPrivateRef)).data().username, recoveryPrivateData.username)
+  await updateMemberProfile(first.user, { isPublic: true, showBio: true })
+  assert.equal((await getDoc(recoveryPrivateRef)).data().bio, recoveryPrivateData.bio)
+  console.log('Firebase emulator smoke tests passed: registration, verification, profile saving and recovery, profile privacy and projection, profile/post media listing, post reactions, comments, saved posts, private report ownership/deletion, and password reset.')
   await deleteApp(app)
 }
 

@@ -395,6 +395,171 @@ body {
 .account-workspace .empty-connections p { color: #b1a6a7; }
 .account-workspace .verification-badge { color: #e2c89d; }
 
+/* Profile editing gets a calmer, warmer surface within the account dashboard. */
+.account-workspace .profile-tab-panel {
+  overflow: hidden;
+  padding: clamp(16px, 2.2vw, 26px);
+  border: 1px solid #49373d;
+  border-radius: 22px;
+  background:
+    radial-gradient(ellipse at 4% 0%, rgba(112,29,54,.2), transparent 34%),
+    radial-gradient(ellipse at 100% 20%, rgba(214,185,140,.08), transparent 32%),
+    linear-gradient(145deg, #171416, #100f10 72%);
+  box-shadow: 0 18px 48px rgba(0,0,0,.28);
+}
+.account-workspace .profile-editor-intro {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 22px;
+  padding: 20px clamp(16px, 2.2vw, 25px);
+  border: 1px solid #503640;
+  border-radius: 16px;
+  background: linear-gradient(110deg, rgba(73,29,45,.86), rgba(38,29,30,.94) 58%, rgba(43,35,29,.85));
+}
+.account-workspace .profile-editor-intro-icon {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(226,200,157,.28);
+  border-radius: 15px;
+  color: #e2c89d;
+  background: rgba(10,9,10,.35);
+}
+.account-workspace .profile-editor-intro > div { min-width: 0; }
+.account-workspace .profile-editor-intro .eyebrow { margin: 0 0 4px; color: #d6b98c; font-size: 10px; letter-spacing: .14em; }
+.account-workspace .profile-editor-intro h2 { margin: 0; color: #f5f0ea; font: 600 clamp(21px, 2vw, 27px)/1.08 var(--serif); }
+.account-workspace .profile-editor-intro > div > p:last-child { max-width: 540px; margin: 6px 0 0; color: #c1b4b3; font-size: 13px; line-height: 1.5; }
+.account-workspace .profile-editor-intro-badge { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; padding: 9px 11px; border: 1px solid rgba(226,200,157,.22); border-radius: 999px; color: #e2c89d; background: rgba(10,9,10,.25); font-size: 11px; white-space: nowrap; }
+.account-workspace .profile-tab-panel .editor-completion,
+.account-workspace .profile-tab-panel .editor-section { border-color: #3e3237; background: rgba(28,25,27,.88); box-shadow: 0 7px 24px rgba(0,0,0,.14); }
+.account-workspace .profile-tab-panel .editor-section { padding: clamp(17px, 2vw, 23px); }
+.account-workspace .profile-tab-panel .section-title { margin-bottom: 19px; }
+.account-workspace .profile-tab-panel .section-title .settings-icon { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid #5a3d43; border-radius: 12px; color: #e2c89d; background: #34252b; }
+.account-workspace .profile-tab-panel .section-title h3 { color: #f3eae4; font-size: 19px; }
+.account-workspace .profile-tab-panel .section-title p { color: #b3a7a8; }
+.account-workspace .profile-tab-panel .form-grid label { color: #e0d5cf; }
+.account-workspace .profile-tab-panel .form-grid input,
+.account-workspace .profile-tab-panel .form-grid textarea,
+.account-workspace .profile-tab-panel .form-grid select { border-color: #493b40; border-radius: 11px; color: #f4ece6; background: #111011; }
+.account-workspace .profile-tab-panel .form-grid input:focus,
+.account-workspace .profile-tab-panel .form-grid textarea:focus,
+.account-workspace .profile-tab-panel .form-grid select:focus { border-color: #bd9b69; outline: 3px solid rgba(214,185,140,.12); }
+.account-workspace .profile-tab-panel .privacy-option { border-color: #42343a; background: #211c1f; }
+.account-workspace .profile-tab-panel .privacy-option:hover { border-color: #76505a; background: #282024; }
+.account-workspace .profile-tab-panel .form-actions { padding-top: 8px; }
+.account-workspace .profile-tab-panel .form-actions .button { min-height: 46px; padding-inline: 20px; }
+
+/* Keep the photo action beside the avatar and style the account side cards. */
+.account-workspace .profile-tab-panel .photo-editor { min-width: 0; }
+.account-workspace .profile-tab-panel .photo-editor .section-title { flex-wrap: wrap; align-items: center; }
+.account-workspace .profile-tab-panel .photo-editor .section-title > div:nth-child(2) { flex: 1 1 140px; min-width: 120px; }
+.account-workspace .profile-tab-panel .photo-upload-area { flex: 0 1 210px; min-width: 150px; display: grid; justify-items: stretch; gap: 6px; margin-left: auto; }
+.account-workspace .profile-tab-panel .photo-editor .upload-button { width: 100%; justify-content: center; }
+.account-workspace .profile-tab-panel .photo-control { width: 100%; gap: 15px; padding-left: 0; }
+.account-workspace .profile-tab-panel .photo-control > .avatar { flex: 0 0 auto; }
+.account-workspace .profile-tab-panel .upload-button { min-height: 42px; display: inline-flex; align-items: center; gap: 7px; padding: 9px 14px; border: 1px solid #80664a; border-radius: 10px; color: #f0d7ac; background: #30252a; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.account-workspace .profile-tab-panel .upload-button:hover { border-color: #c09d67; color: #fff0d5; background: #3b2a31; }
+.account-workspace .profile-tab-panel .photo-upload-area small { color: #b8abad; font-size: 11px; line-height: 1.4; }
+.account-workspace .profile-tab-panel .photo-upload-area .photo-save-note { color: #e2c89d !important; }
+.account-workspace .dashboard-context .context-card { border: 1px solid #3d3035; border-radius: 18px; color: #f2e9e2; background: linear-gradient(145deg, #1d191b, #151314); box-shadow: 0 10px 30px rgba(0,0,0,.24); }
+.account-workspace .dashboard-context .context-community { border-color: #3d3830; background: linear-gradient(145deg, #201e1a, #171516); }
+.account-workspace .dashboard-context .context-icon { color: #e2c89d; background: #35272c; }
+.account-workspace .dashboard-context .context-card .eyebrow { color: #b8a991; }
+.account-workspace .dashboard-context .context-card h3 { color: #f3eae4; font-family: var(--serif); font-size: 22px; line-height: 1.2; }
+.account-workspace .dashboard-context .context-card > p:not(.eyebrow) { color: #b8adae; font-size: 14px; line-height: 1.6; }
+.account-workspace .dashboard-context .context-action { border-color: #6b5540; color: #edcf9b; background: #30252a; }
+.account-workspace .dashboard-context .context-action:hover { border-color: #c09d67; background: #3b2a31; }
+.account-workspace .dashboard-context .context-link { color: #e2c89d; }
+
+/* Requests overview and inbox pages share the account's plum and gold theme. */
+.account-workspace .requests-tab-panel {
+  min-height: 320px;
+  padding: clamp(17px, 2.2vw, 27px);
+  border: 1px solid #49373d;
+  border-radius: 22px;
+  background: radial-gradient(ellipse at 4% 0%, rgba(112,29,54,.18), transparent 35%), linear-gradient(145deg, #171416, #100f10 72%);
+  box-shadow: 0 18px 48px rgba(0,0,0,.26);
+}
+.account-workspace .request-destinations { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.account-workspace .request-destination-card {
+  min-width: 0;
+  min-height: 174px;
+  display: grid;
+  grid-template-columns: 44px minmax(0,1fr) 36px;
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: 12px;
+  padding: clamp(16px, 2vw, 22px);
+  border: 1px solid #49383e;
+  border-radius: 17px;
+  color: #f4ece6;
+  background: linear-gradient(140deg, #211a1e, #171416 72%);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .18s ease, background .18s ease, transform .18s ease, box-shadow .18s ease;
+}
+.account-workspace .request-sent-card { border-color: #484035; background: linear-gradient(140deg, #211e1a, #171516 72%); }
+.account-workspace .request-destination-card:hover { transform: translateY(-2px); border-color: #876949; background-color: #251d20; box-shadow: 0 12px 28px rgba(0,0,0,.22); }
+.account-workspace .request-destination-icon { width: 42px; height: 42px; grid-row: 1 / 3; display: grid; place-items: center; border: 1px solid #60424a; border-radius: 13px; color: #e2c89d; background: #35252b; }
+.account-workspace .request-sent-card .request-destination-icon { border-color: #60533d; background: #30271f; }
+.account-workspace .request-destination-copy { min-width: 0; display: grid; gap: 6px; }
+.account-workspace .request-destination-copy small { color: #c5a879; font-size: 10px; font-weight: 700; letter-spacing: .12em; }
+.account-workspace .request-destination-copy strong { color: #f5f0ea; font: 600 23px/1.1 var(--serif); }
+.account-workspace .request-destination-copy > span { color: #b7abad; font-size: 13px; line-height: 1.5; }
+.account-workspace .request-destination-count { min-width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid #594148; border-radius: 11px; color: #edcf9b; background: #302329; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.account-workspace .request-sent-card .request-destination-count { border-color: #564c3a; background: #2c261f; }
+.account-workspace .request-destination-arrow { align-self: end; justify-self: end; color: #d6b98c; }
+.account-workspace .request-detail-page { display: grid; gap: 15px; }
+.account-workspace .request-back-button { width: fit-content; display: inline-flex; align-items: center; gap: 7px; padding: 8px 0; border: 0; color: #d9c39f; background: transparent; font-size: 13px; font-weight: 600; cursor: pointer; }
+.account-workspace .request-back-button:hover { color: #fff0d5; }
+.account-workspace .request-detail-intro { padding: 8px 2px 2px; }
+.account-workspace .request-detail-intro .eyebrow { margin: 0 0 6px; color: #c5a879; font-size: 10px; letter-spacing: .13em; }
+.account-workspace .request-detail-intro h2 { margin: 0; color: #f5f0ea; font: 600 clamp(25px, 2.6vw, 33px)/1.1 var(--serif); }
+.account-workspace .request-detail-intro > p:last-child { margin: 7px 0 0; color: #b7abad; font-size: 13px; line-height: 1.5; }
+.account-workspace .request-detail-intro .count-badge { margin-left: 6px; border: 1px solid #5c4348; color: #e4c99c; background: #302329; }
+.account-workspace .request-group { margin: 0; padding: 8px 18px; border: 1px solid #3f3338; border-radius: 16px; color: #f3eae4; background: rgba(27,24,26,.92); box-shadow: 0 8px 25px rgba(0,0,0,.16); }
+.account-workspace .request-detail-page .request-row { min-height: 76px; gap: 13px; padding: 14px 3px; border-color: #3d3237; }
+.account-workspace .request-detail-page .request-row:first-child { margin-top: 0; }
+.account-workspace .request-detail-page .request-person strong { color: #f2e8e2; font-size: 14px; }
+.account-workspace .request-detail-page .request-person small { color: #b1a6a7; font-size: 12px; }
+.account-workspace .request-detail-page .request-decline-button { color: #c9b8b8; }
+.account-workspace .request-detail-page .request-empty-state { display: grid; justify-items: center; padding: 38px 18px; text-align: center; }
+.account-workspace .request-empty-icon { width: 48px; height: 48px; display: grid; place-items: center; margin-bottom: 12px; border: 1px solid #574149; border-radius: 15px; color: #e2c89d; background: #34252b; }
+.account-workspace .request-empty-state h3 { margin: 0; color: #f3eae4; font: 600 22px/1.2 var(--serif); }
+.account-workspace .request-empty-state p { max-width: 360px; margin: 7px 0 0; color: #b7abad; font-size: 13px; line-height: 1.5; }
+
+@media (max-width: 760px) {
+  .account-workspace .profile-tab-panel { padding: 12px; border-radius: 16px; }
+  .account-workspace .profile-editor-intro { align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 13px; padding: 16px; border-radius: 13px; }
+  .account-workspace .profile-editor-intro-icon { width: 40px; height: 40px; border-radius: 12px; }
+  .account-workspace .profile-editor-intro > div { flex: 1 1 calc(100% - 55px); }
+  .account-workspace .profile-editor-intro-badge { margin-left: 52px; }
+  .account-workspace .profile-tab-panel .editor-section { padding: 15px; }
+  .account-workspace .profile-tab-panel .section-title { margin-bottom: 15px; }
+  .account-workspace .profile-tab-panel .photo-control { align-items: center; gap: 12px; }
+  .account-workspace .profile-tab-panel .upload-button { min-height: 40px; padding: 8px 11px; font-size: 12px; }
+  .account-workspace .profile-tab-panel .photo-upload-area { flex-basis: 180px; }
+  .account-workspace .dashboard-context .context-card { padding: 16px; }
+  .account-workspace .requests-tab-panel { min-height: 0; padding: 13px; border-radius: 16px; }
+  .account-workspace .request-destinations { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .account-workspace .request-destination-card { min-height: 140px; padding: 16px; border-radius: 14px; }
+  .account-workspace .request-destination-copy strong { font-size: 21px; }
+  .account-workspace .request-detail-page { gap: 11px; }
+  .account-workspace .request-group { padding: 7px 12px; }
+  .account-workspace .request-detail-page .request-row { flex-wrap: wrap; }
+  .account-workspace .request-detail-page .request-row > .button { margin-left: 47px; }
+  .account-workspace .request-actions { margin-left: 47px; }
+  .account-workspace .request-detail-page .request-person { flex-basis: calc(100% - 70px); }
+  .account-workspace .request-empty-state { padding: 30px 14px; }
+}
+
+@media (max-width: 480px) {
+  .account-workspace .profile-tab-panel .photo-upload-area { flex: 1 1 calc(100% - 46px); min-width: 0; margin: 2px 0 0 46px; }
+}
+
 /* Feedback and shared motion. The network notice stays visible over the dark shell. */
 .toast { border-radius: 14px; color: #e9dfdc; background: #211c1f; box-shadow: 0 14px 40px rgba(0,0,0,.48); font-family: 'DM Sans',sans-serif; }
 .toast-error { border-color: #70404b; color: #f0c5c7; background: #2b171e; }
