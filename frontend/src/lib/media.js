@@ -4,23 +4,23 @@ import { auth } from '../firebase/firebase'
 
 const RESUMABLE_UPLOAD_SIZE = 6 * 1024 * 1024
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
+const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY
 const functionUrl = supabaseUrl ? `${supabaseUrl.replace(/\/+$/, '')}/functions/v1/media` : ''
-const supabase = supabaseUrl && supabaseAnonKey
-  ? createClient(supabaseUrl, supabaseAnonKey, {
+const supabase = supabaseUrl && supabaseKey
+  ? createClient(supabaseUrl, supabaseKey, {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
   })
   : null
 
 async function mediaRequest(path, body) {
-  if (!functionUrl || !supabaseAnonKey) throw new Error('Media uploads are not configured. Set the Supabase URL and anon key.')
+  if (!functionUrl || !supabaseKey) throw new Error('Media uploads are not configured. Set the Supabase URL and publishable key.')
   const user = auth.currentUser
   if (!user) throw new Error('Sign in before managing media.')
   const token = await user.getIdToken()
   const response = await fetch(`${functionUrl}${path}`, {
     method: path.endsWith('/user-media') ? 'DELETE' : 'POST',
     headers: {
-      apikey: supabaseAnonKey,
+      apikey: supabaseKey,
       Authorization: `Bearer ${token}`,
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
@@ -33,7 +33,7 @@ async function mediaRequest(path, body) {
 
 export async function uploadMedia(file, details) {
   if (!supabase) {
-    throw new Error('Media uploads are not configured. Set the Supabase URL and anon key.')
+    throw new Error('Media uploads are not configured. Set the Supabase URL and publishable key.')
   }
   const signedUpload = await mediaRequest('/sign-upload', {
     ...details,
@@ -46,7 +46,7 @@ export async function uploadMedia(file, details) {
       const upload = new Upload(file, {
         endpoint: signedUpload.tusEndpoint,
         headers: {
-          apikey: supabaseAnonKey,
+          apikey: supabaseKey,
           'x-signature': signedUpload.token,
         },
         metadata: {

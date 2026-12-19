@@ -7,7 +7,7 @@ A responsive people-discovery app built with React, Vite, Tailwind CSS, and Fire
 1. Create a Firebase project and register a Web app.
 2. Enable **Email/Password** in Authentication, configure the verification email template and authorized domains, and create a Cloud Firestore database.
 3. Create a Supabase Free project and three public Storage buckets: `community-profile-images` (5 MB; JPG/PNG/WebP), `community-post-images` (10 MB; JPEG/PNG/WebP/GIF), and `community-post-videos` (50 MB; MP4/WebM/QuickTime). The Free plan currently includes 1 GB of file storage, 500,000 Edge Function invocations, and 5 GB each of cached and uncached egress; inactive projects may pause after a week.
-4. Copy `frontend/.env.example` to `frontend/.env.local`. Add the Firebase Web app settings and Supabase project URL and anon key.
+4. Copy `frontend/.env.example` to `frontend/.env.local`. Add the Firebase Web app settings and Supabase project URL and publishable key. Find the Supabase URL and publishable key under **Project Settings → API** in the Supabase dashboard. The publishable key is intended for browser use; never put a `service_role` or secret key in a `VITE_*` variable.
 5. In one terminal, install and start the frontend:
 
    ```sh
@@ -27,7 +27,7 @@ A responsive people-discovery app built with React, Vite, Tailwind CSS, and Fire
 
    The API listens on port 5000 and reports logs in this terminal. For Firebase-backed routes, put a service account JSON file in `backend/` and set `FIREBASE_SERVICE_ACCOUNT_PATH=./serviceAccountKey.json` in `backend/.env`, or configure Application Default Credentials. The server can start without credentials, but Firebase-protected routes need them. The emulator smoke checks run with `npm test` from `backend/`.
 
-7. Deploy media signing once with the Supabase CLI. From the repository root, run `npx supabase login`, `npx supabase link --project-ref <your-supabase-project-ref>`, `npx supabase secrets set FIREBASE_PROJECT_ID=people-connect-dee79`, and `npx supabase functions deploy media`. The function verifies Firebase ID tokens itself; Supabase provides its service-role key to the function runtime. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to Vercel's environment variables and redeploy. Deploy the updated Firestore rules with `npm --prefix backend run deploy`.
+7. Deploy media signing once with the Supabase CLI. From the repository root, run `npx supabase login`, `npx supabase link --project-ref <your-supabase-project-ref>` (the project ref is the subdomain in your Supabase URL), `npx supabase secrets set FIREBASE_PROJECT_ID=people-connect-dee79`, and `npx supabase functions deploy media`. The function verifies Firebase ID tokens itself; Supabase provides its service-role key to the function runtime. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` to Vercel's environment variables and redeploy. Deploy the updated Firestore rules with `npm --prefix backend run deploy`.
 
 Firebase's web configuration is public client configuration, not an authorization boundary. Keep access control in the deployed Firebase rules. Configure Firebase Authentication email templates and your authorized domains before launch.
 
