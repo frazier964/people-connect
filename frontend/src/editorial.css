@@ -235,6 +235,9 @@ body {
 .post-author { gap: 4px; }
 .post-author strong { color: #f2e9e3; font-size: 13px; }
 .post-author > span { color: #a3989b; font-size: 10px; }
+.post-promoted-label { color: #e7c68e; background: #30282a; }
+.profile-membership-badge { color: #b6d6be; background: #24352b; }
+.profile-membership-badge.vip { color: #e7c68e; background: #30282a; }
 .post-owner-actions .icon-button { color: #b6a9ad; }
 .post-content { margin: 14px 0; color: #eee5df; font: 400 14px/1.75 'DM Sans',sans-serif; }
 .post-media-grid { display: grid; gap: 5px; overflow: hidden; border: 1px solid #392d32; border-radius: 11px; margin: 13px 0; background: #100e0f; }
@@ -374,6 +377,11 @@ body {
 .account-workspace .welcome-panel p:last-child { color: #c7babb; }
 .account-workspace .dashboard-heading h1 { color: #f5f0ea; font: 600 38px/.98 var(--serif); letter-spacing: -.1px; }
 .account-workspace .dashboard-heading > div:first-child > p:last-child { color: #b8adae; }
+.account-workspace .subscription-summary { border-color: #3a3334; background: #211f20; }
+.account-workspace .subscription-summary h2 { color: #f2e9e3; }
+.account-workspace .subscription-summary p:not(.eyebrow), .account-workspace .subscription-summary small { color: #b8adae; }
+.account-workspace .subscription-summary .button { color: #ead9bc; border-color: #514344; background: #30282a; }
+.post-ranking-note { color: #c4a878; }
 .account-workspace .dashboard-nav { border: 1px solid #382e33; border-radius: 14px; background: #191719; }
 .account-workspace .dashboard-nav > button { min-height: 42px; border-radius: 10px; color: #b8adae; }
 .account-workspace .dashboard-nav > button.active, .account-workspace .dashboard-nav > button:hover { color: #e3c99d; background: #2b2025; }

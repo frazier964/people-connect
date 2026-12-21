@@ -16,6 +16,10 @@ import AccountDashboard from './components/AccountDashboard'
 import AuthPage from './components/AuthPage'
 import ProfileCard from './components/ProfileCard'
 import PostFeed from './components/PostFeed'
+import MembershipPage from './components/Membership'
+import SuperadminDashboard from './components/SuperadminDashboard'
+import SuperadminSignIn from './components/SuperadminSignIn'
+import { fetchPaymentAccess } from './lib/payments'
 import './App.css'
 import './editorial.css'
 
@@ -63,7 +67,7 @@ function Avatar({ profile, size = '' }) {
   )
 }
 
-function Header({ onAuthOpen, onNotificationsOpen, onMobileSearch, onSearchFocus, onSearchChange, searchValue, notify, unreadCount }) {
+function Header({ isSuperadmin, onAuthOpen, onNotificationsOpen, onMobileSearch, onSearchFocus, onSearchChange, searchValue, notify, unreadCount }) {
   const { user, profile, logout } = useAuth()
   const navigate = useNavigate()
   const searchInput = useRef(null)
@@ -158,6 +162,8 @@ function Header({ onAuthOpen, onNotificationsOpen, onMobileSearch, onSearchFocus
                 <div className="account-menu">
                   <div className="account-menu-person"><Avatar profile={profile || user} /><span><b>{profile?.fullName || user.displayName || 'Your account'}</b><small>@{profile?.username || 'member'}</small></span></div>
                   <Link onClick={() => setMenuOpen(false)} to="/account"><UsersRound size={16} /> Your dashboard</Link>
+                  <Link onClick={() => setMenuOpen(false)} to="/membership"><ShieldCheck size={16} /> Membership</Link>
+                  {isSuperadmin && <Link onClick={() => setMenuOpen(false)} to="/superadmin/dashboard"><ShieldCheck size={16} /> Superadmin dashboard</Link>}
                   <Link onClick={() => setMenuOpen(false)} to="/account?tab=settings"><ShieldCheck size={16} /> Account settings</Link>
                   <button onClick={askToLogout} type="button"><LogOut size={16} /> Sign out</button>
                 </div>
@@ -340,8 +346,12 @@ function Discover({ configured, user, profile, requests, connections, onAuthOpen
   const [interest, setInterest] = useState('')
   const [availabilityOnly, setAvailabilityOnly] = useState(false)
   const [joinedWithin, setJoinedWithin] = useState('all')
-  const [now] = useState(() => Date.now())
+  const [now, setNow] = useState(() => Date.now())
   const [selectedProfile, setSelectedProfile] = useState(null)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const loadFirstPage = useCallback(async () => {
     setLoading(true)
     setLoadError('')
@@ -536,7 +546,7 @@ function Discover({ configured, user, profile, requests, connections, onAuthOpen
         ) : filteredProfiles.length ? (
           <>
             <div className="profile-grid">
-              {filteredProfiles.map((person) => <ProfileCard key={person.uid} onConnect={connect} onOpen={setSelectedProfile} profile={person} status={getStatus(person.uid)} />)}
+              {filteredProfiles.map((person) =>               <ProfileCard key={person.uid} now={now} onConnect={connect} onOpen={setSelectedProfile} profile={person} status={getStatus(person.uid)} />)}
             </div>
             {hasMore && <div className="load-more-wrap"><button className="button button-outline" disabled={loadingMore} onClick={loadMore} type="button">{loadingMore ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />} Load more people</button></div>}
           </>
@@ -625,7 +635,7 @@ function VerificationPage({ email, notify, onCheck, onLogout, onResend }) {
         <span className="verification-icon"><Mail size={24} /></span>
         <p className="eyebrow">ONE LAST STEP</p>
         <h1>Verify your email</h1>
-        <p className="verification-copy">We sent a confirmation link to <strong>{email || 'your email address'}</strong>. Verify it to unlock your People Connect account.</p>
+        <p className="verification-copy">We sent a confirmation link to <strong>{email || 'your email address'}</strong>. After verification, a Superadmin must approve your account before membership access.</p>
         <button className="button button-primary verification-action" disabled={checking} onClick={checkVerification} type="button">
           {checking ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />} I’ve verified my email
         </button>
@@ -633,6 +643,25 @@ function VerificationPage({ email, notify, onCheck, onLogout, onResend }) {
           {sending ? <LoaderCircle className="spin" size={16} /> : <Mail size={16} />} Resend verification email
         </button>
         <button className="text-button verification-signout" onClick={logout} type="button"><LogOut size={15} /> Sign out</button>
+      </section>
+    </main>
+  )
+}
+
+function AccountApprovalPage({ status, reason, onLogout }) {
+  const content = {
+    pending: ['Account review pending', 'Your email is verified. A Superadmin must approve your account before you can request membership or use member features.'],
+    rejected: ['Account not approved', reason || 'Your account request was rejected. Contact People Connect support if you need more information.'],
+    suspended: ['Account suspended', reason || 'Your account is currently suspended. Contact People Connect support for assistance.'],
+  }[status] || ['Account review', 'Your account status is being checked.']
+  return (
+    <main className="verification-page">
+      <section className="verification-card">
+        <span className="verification-icon"><ShieldCheck size={24} /></span>
+        <p className="eyebrow">ACCOUNT APPROVAL</p>
+        <h1>{content[0]}</h1>
+        <p className="verification-copy">{content[1]}</p>
+        <button className="button button-outline verification-action" onClick={onLogout} type="button"><LogOut size={15} /> Sign out</button>
       </section>
     </main>
   )
@@ -652,6 +681,11 @@ function AppLayout() {
   const [searchValue, setSearchValue] = useState('')
   const [toast, setToast] = useState(null)
   const [accountData, setAccountData] = useState(EMPTY_ACCOUNT_STATE)
+  const [paymentAccessState, setPaymentAccessState] = useState({ uid: null, access: null, error: '' })
+  const hasCurrentPaymentAccess = paymentAccessState.uid === user?.uid
+  const paymentAccess = hasCurrentPaymentAccess ? paymentAccessState.access : null
+  const paymentAccessLoading = Boolean(user && emailVerified && !hasCurrentPaymentAccess)
+  const paymentAccessError = hasCurrentPaymentAccess ? paymentAccessState.error : ''
   const previousNotifications = useRef({ uid: null, ids: new Set() })
   const toastTimer = useRef(null)
   const notify = useCallback((message, type = 'success', duration = 4000) => {
@@ -718,6 +752,52 @@ function AppLayout() {
     setSearchValue(value)
     if (location.pathname !== '/') navigate('/')
   }, [location.pathname, navigate])
+
+  const refreshPaymentAccess = useCallback(async () => {
+    if (!user || !emailVerified) return null
+    try {
+      const result = await fetchPaymentAccess()
+      setPaymentAccessState({ uid: user.uid, access: result, error: '' })
+      return result
+    } catch (error) {
+      setPaymentAccessState((current) => ({
+        uid: user.uid,
+        access: current.uid === user.uid ? current.access : null,
+        error: error.message || 'Unable to verify membership access.',
+      }))
+      return null
+    }
+  }, [user, emailVerified])
+
+  useEffect(() => {
+    if (!user || !emailVerified) return undefined
+    let active = true
+    fetchPaymentAccess().then((result) => {
+      if (active) setPaymentAccessState({ uid: user.uid, access: result, error: '' })
+    }).catch((error) => {
+      if (active) {
+        setPaymentAccessState({
+          uid: user.uid,
+          access: null,
+          error: error.message || 'Unable to verify membership access.',
+        })
+      }
+    })
+    return () => { active = false }
+  }, [user, emailVerified])
+
+  useEffect(() => {
+    if (!user || !emailVerified) return undefined
+    const refresh = () => {
+      if (document.visibilityState === 'visible') refreshPaymentAccess()
+    }
+    const timer = window.setInterval(refresh, 60_000)
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [user, emailVerified, refreshPaymentAccess])
 
   useEffect(() => {
     if (!user || !emailVerified) {
@@ -801,8 +881,8 @@ function AppLayout() {
     )
   }
   if (location.pathname === '/verify-email' && !user) return <Navigate replace to="/login" />
-  if (location.pathname === '/verify-email' && user && emailVerified) return <Navigate replace to="/account" />
-  if (authPageMode && user && emailVerified) return <Navigate replace to="/account" />
+  if (location.pathname === '/verify-email' && user && emailVerified) return <Navigate replace to={paymentAccess?.subscription?.status === 'active' || paymentAccess?.isAdmin ? '/account' : '/membership'} />
+  if (authPageMode && user && emailVerified) return <Navigate replace to={paymentAccess?.subscription?.status === 'active' || paymentAccess?.isAdmin ? '/account' : '/membership'} />
   if (authPageMode) {
     return (
       <div className="app-shell min-h-screen">
@@ -812,9 +892,54 @@ function AppLayout() {
     )
   }
 
+  const isSuperadminPath = location.pathname === '/superadmin/sign-in' || location.pathname === '/superadmin/dashboard'
+  if (isSuperadminPath && !user) {
+    return location.pathname === '/superadmin/dashboard'
+      ? <Navigate replace to="/superadmin/sign-in" />
+      : <SuperadminSignIn configured={configured} login={login} logout={logout} notify={notify} user={user} />
+  }
+  if (isSuperadminPath && user && emailVerified && (paymentAccessLoading || !paymentAccess && !paymentAccessError)) {
+    return <main className="app-loading"><LoaderCircle className="spin" size={28} /><span>Verifying Superadmin access…</span></main>
+  }
+  if (location.pathname === '/superadmin/sign-in' && paymentAccess?.isAdmin) {
+    return <Navigate replace to="/superadmin/dashboard" />
+  }
+  if (location.pathname === '/superadmin/dashboard') {
+    if (!paymentAccess?.isAdmin) {
+      return <SuperadminSignIn configured={configured} login={login} logout={logout} notify={notify} user={user} />
+    }
+    return <SuperadminDashboard notify={notify} onLogout={logout} />
+  }
+  if (location.pathname === '/superadmin/sign-in') {
+    return <SuperadminSignIn configured={configured} login={login} logout={logout} notify={notify} user={user} />
+  }
+
+  const accountStatus = paymentAccess?.accountStatus || profile?.accountStatus
+  if (user && emailVerified && !paymentAccess?.isAdmin && ['pending', 'rejected', 'suspended'].includes(accountStatus)) {
+    return <AccountApprovalPage onLogout={logout} reason={paymentAccess?.accountDecisionReason || profile?.accountDecisionReason} status={accountStatus} />
+  }
+
+  if (user && emailVerified && (paymentAccessLoading || !paymentAccess && !paymentAccessError)) {
+    return <main className="app-loading"><LoaderCircle className="spin" size={28} /><span>Checking membership access…</span></main>
+  }
+  if (user && emailVerified && !paymentAccess?.isAdmin && paymentAccess?.subscription?.status !== 'active') {
+    return (
+      <div className="app-shell min-h-screen">
+        <MembershipPage
+          access={paymentAccess}
+          accessError={paymentAccessError}
+          notify={notify}
+          onRefresh={refreshPaymentAccess}
+        />
+        <Toast dismiss={() => setToast(null)} toast={toast} />
+      </div>
+    )
+  }
+
   return (
     <div className="app-shell min-h-screen">
       <Header
+        isSuperadmin={paymentAccess?.isAdmin}
         onAuthOpen={showAuth}
         onNotificationsOpen={openNotifications}
         onMobileSearch={focusMobileDiscoverySearch}
@@ -829,7 +954,9 @@ function AppLayout() {
         <main className={`main-content ${location.pathname === '/account' ? 'account-main' : ''}`}>
           <Routes>
             <Route element={<Discover configured={configured} connections={connections} notify={notify} onAuthOpen={showAuth} onSearchChange={updateDiscoverySearch} profile={profile} requests={requests} search={searchValue} searchInputRef={discoverySearchInput} user={user} />} path="/" />
-            <Route element={user && emailVerified ? <AccountDashboard connections={connections} notify={notify} profile={profile} requests={requests} /> : <Navigate replace to="/login" />} path="/account" />
+            <Route element={user && emailVerified ? <AccountDashboard connections={connections} isAdmin={paymentAccess?.isAdmin} membership={paymentAccess?.subscription?.status === 'active' ? paymentAccess.subscription : null} notify={notify} profile={profile} requests={requests} /> : <Navigate replace to="/login" />} path="/account" />
+            <Route element={user && emailVerified ? <MembershipPage access={paymentAccess} accessError={paymentAccessError} notify={notify} onRefresh={refreshPaymentAccess} /> : <Navigate replace to="/login" />} path="/membership" />
+            <Route element={<Navigate replace to="/superadmin/dashboard" />} path="/admin/payments" />
             <Route element={<Navigate replace to="/" />} path="*" />
           </Routes>
         </main>

@@ -4,6 +4,7 @@ import {
 } from 'firebase/firestore'
 import { db } from '../firebase/firebase'
 import { deleteMedia, uploadMedia } from './media'
+import { fetchFeedMemberships } from './payments'
 
 const POST_LIMIT = 30
 export const MAX_POST_MEDIA = 5
@@ -20,14 +21,27 @@ function pageFromSnapshot(snapshot) {
   }
 }
 
-export function subscribeToPosts(onPage, onError) {
+export function subscribeToPosts(onPage, onError, interests = [], onRankingError) {
   const postsQuery = query(collection(db, 'posts'), orderBy('createdAt', 'desc'), limit(POST_LIMIT))
-  return onSnapshot(postsQuery, (snapshot) => {
-    onPage(pageFromSnapshot(snapshot))
+  let latestSnapshot = 0
+  const unsubscribe = onSnapshot(postsQuery, (snapshot) => {
+    const snapshotId = ++latestSnapshot
+    const page = pageFromSnapshot(snapshot)
+    rankPosts(page.posts, interests).then((posts) => {
+      if (snapshotId === latestSnapshot) onPage({ ...page, posts, rankingError: '' })
+    }).catch((error) => {
+      if (snapshotId !== latestSnapshot) return
+      onRankingError?.(error)
+      onPage({ ...page, posts: sortNewestFirst(page.posts), rankingError: error.message })
+    })
   }, onError)
+  return () => {
+    latestSnapshot += 1
+    unsubscribe()
+  }
 }
 
-export async function fetchMorePosts(cursor) {
+export async function fetchMorePosts(cursor, existingPosts = [], interests = []) {
   if (!cursor) return { posts: [], cursor: null, hasMore: false }
   const snapshot = await getDocs(query(
     collection(db, 'posts'),
@@ -35,7 +49,73 @@ export async function fetchMorePosts(cursor) {
     startAfter(cursor),
     limit(POST_LIMIT),
   ))
-  return pageFromSnapshot(snapshot)
+  const page = pageFromSnapshot(snapshot)
+  const postsById = new Map(existingPosts.map((post) => [post.id, post]))
+  page.posts.forEach((post) => postsById.set(post.id, post))
+  const allPosts = [...postsById.values()]
+  try {
+    return { ...page, posts: await rankPosts(allPosts, interests), rankingError: '' }
+  } catch (error) {
+    return { ...page, posts: sortNewestFirst(allPosts), rankingError: error.message }
+  }
+}
+
+function sortNewestFirst(posts) {
+  return [...posts].sort((first, second) => (
+    (second.createdAt?.toMillis?.() || Date.parse(second.createdAt) || 0)
+    - (first.createdAt?.toMillis?.() || Date.parse(first.createdAt) || 0)
+  ))
+}
+
+function postQuality(post) {
+  const textLength = (post.content || '').trim().length
+  const textScore = Math.min(textLength / 300, 1)
+  const mediaScore = post.attachments?.length ? 0.25 : 0
+  return textScore * 0.75 + mediaScore
+}
+
+function postRelevance(post, interests = []) {
+  const content = `${post.content || ''} ${post.authorName || ''}`.toLocaleLowerCase()
+  return Math.min(interests.filter((interest) => {
+    const keyword = typeof interest === 'string' ? interest.trim().toLocaleLowerCase() : ''
+    return keyword.length > 2 && content.includes(keyword)
+  }).length * 0.25, 1)
+}
+
+function diversifyAuthors(scoredPosts) {
+  const remaining = [...scoredPosts].sort((first, second) => second.score - first.score)
+  const ranked = []
+  while (remaining.length) {
+    const recentAuthors = new Set(ranked.slice(-2).map((post) => post.authorId))
+    let nextIndex = remaining.findIndex((post) => !recentAuthors.has(post.authorId))
+    if (nextIndex < 0) nextIndex = 0
+    ranked.push(remaining.splice(nextIndex, 1)[0])
+  }
+  return ranked
+}
+
+async function rankPosts(posts, interests = []) {
+  if (!posts.length) return posts
+  const memberships = await fetchFeedMemberships(posts.map((post) => post.authorId))
+  const membershipByUser = new Map(memberships.map((membership) => [membership.userId, membership]))
+  const now = Date.now()
+  const scoredPosts = posts.map((post) => {
+    const membership = membershipByUser.get(post.authorId)
+    const createdAt = post.createdAt?.toMillis?.() || Date.parse(post.createdAt) || 0
+    const ageHours = Math.max(0, (now - createdAt) / (60 * 60 * 1000))
+    const recencyScore = 1.5 * Math.exp(-ageHours / 72)
+    const priorityScore = (membership?.priority || 0) * 0.4
+    const qualityScore = postQuality(post) * 0.5
+    const relevanceScore = postRelevance(post, interests) * 0.5
+    return {
+      ...post,
+      membershipPackageId: membership?.packageId || '',
+      membershipPackageName: membership?.packageName || '',
+      promoted: Boolean(membership && membership.priority > 1),
+      score: recencyScore + priorityScore + qualityScore + relevanceScore,
+    }
+  })
+  return diversifyAuthors(scoredPosts)
 }
 
 export async function fetchPublicPostsForAuthor(authorId) {

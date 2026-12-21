@@ -3,6 +3,7 @@ const express = require("express");
 const router = express.Router();
 
 const verifyToken = require("../middleware/auth");
+const requireActiveMembership = require("../middleware/membership");
 
 const {
   updateProfile,
@@ -10,6 +11,6 @@ const {
 } = require("../controllers/profileController");
 
 router.get("/me", verifyToken, getProfile);
-router.put("/me", verifyToken, updateProfile);
+router.put("/me", verifyToken, requireActiveMembership, updateProfile);
 
 module.exports = router;

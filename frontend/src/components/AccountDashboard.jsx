@@ -488,7 +488,7 @@ function AccountSettings({ profile, notify, setTab }) {
   )
 }
 
-export default function AccountDashboard({ connections, notify, profile, requests }) {
+export default function AccountDashboard({ connections, isAdmin, membership, notify, profile, requests }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const [profileCompletionOverride, setProfileCompletionOverride] = useState(null)
   const selectedTab = TABS.some((tab) => tab.id === searchParams.get('tab')) ? searchParams.get('tab') : 'overview'
@@ -528,6 +528,17 @@ export default function AccountDashboard({ connections, notify, profile, request
       </aside>
       <section className="dashboard-main" aria-label="Account dashboard">
         <div className="dashboard-heading"><div><p className="eyebrow">YOUR SPACE</p><h1>{heading}</h1><p>Everything you need to build the connections that matter.</p></div><div className="dashboard-avatar"><ProfileAvatar profile={profile} /></div></div>
+        {!isAdmin && <section className="subscription-summary">
+          <div>
+            <p className="eyebrow">MEMBERSHIP</p>
+            <h2>{membership?.packageName || 'No active membership'}</h2>
+            <p>{membership
+              ? `Active · KES ${membership.amount.toLocaleString()} · ${membership.durationDays} days · ${membership.daysRemaining} days remaining`
+              : 'Choose a membership package to access member features.'}</p>
+            {membership && <small>Started {membership.startedAt ? new Date(membership.startedAt).toLocaleDateString() : '—'} · Expires {membership.expiresAt ? new Date(membership.expiresAt).toLocaleDateString() : '—'}</small>}
+          </div>
+          <Link className="button button-outline" to="/membership">{membership ? 'Renew or change package' : 'Choose a package'}</Link>
+        </section>}
         <div className="dashboard-mobile-profile"><ProfileSummary completionOverride={completionOverride} profile={profile} setTab={changeTab} /></div>
         <div className={`dashboard-panel${currentTab === 'profile' ? ' profile-tab-panel' : currentTab === 'requests' ? ' requests-tab-panel' : ''}`}>
           {currentTab === 'profile' && <section className="profile-editor-intro"><span className="profile-editor-intro-icon"><UserRound size={20} /></span><div><p className="eyebrow">YOUR PROFILE</p><h2>Let people get to know you.</h2><p>Build a profile that feels like you. Choose what appears in discovery and keep the rest private.</p></div><span className="profile-editor-intro-badge"><ShieldCheck size={15} /> You control what’s shared</span></section>}

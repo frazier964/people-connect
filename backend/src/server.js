@@ -8,6 +8,8 @@ const { firebaseApp, db } = require("./config/firebase");
 
 const userRoutes = require("./routes/users");
 const profileRoutes = require("./routes/profiles");
+const paymentRoutes = require("./routes/payments");
+const superadminRoutes = require("./routes/superadmin");
 
 const app = express();
 
@@ -18,6 +20,8 @@ app.use(express.json());
 // API routes
 app.use("/api/users", userRoutes);
 app.use("/api/profiles", profileRoutes);
+app.use("/api/payments", paymentRoutes);
+app.use("/api/superadmin", superadminRoutes);
 
 // Welcome route
 app.get("/", (req, res) => {
@@ -61,6 +65,10 @@ app.get("/api/test-firestore", async (req, res) => {
 // Start server
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
-  console.log(`People Connect backend running on port ${PORT}`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`People Connect backend running on port ${PORT}`);
+  });
+}
+
+module.exports = app;

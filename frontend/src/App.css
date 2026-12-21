@@ -149,6 +149,8 @@ a { color: inherit; text-decoration: none; }
 .profile-identity h3 { font: 700 13px Inter, sans-serif; letter-spacing: -.25px; margin: 0 0 3px; color: #2c3d33; }
 .username { display: block; font-size: 10px; color: #8c9990; }
 .profile-account-detail { display: block; margin-top: 5px; color: #64796a; font-size: 9px; font-weight: 600; }
+.profile-membership-badge { width: fit-content; display: inline-flex; align-items: center; gap: 4px; margin-top: 5px; padding: 4px 6px; color: #3c7455; background: #edf5ef; border-radius: 5px; font-size: 8px; font-weight: 700; }
+.profile-membership-badge.vip { color: #84633a; background: #fbf3e5; }
 .profile-bio { min-height: 36px; margin: 10px 0; color: #69786f; font-size: 10px; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .profile-meta { display: grid; gap: 7px; margin: 10px 0; }
 .profile-meta span, .profile-meta a { display: flex; align-items: center; gap: 7px; min-width: 0; color: #7e8d83; font-size: 9px; }
@@ -254,6 +256,7 @@ a { color: inherit; text-decoration: none; }
 .post-feed-heading h2 span { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; margin-left: 4px; border-radius: 6px; color: #75857a; font: 600 9px 'Inter',sans-serif; background: #edf1ed; vertical-align: middle; }
 .post-public-note { display: inline-flex; align-items: center; gap: 5px; color: #75877b; font-size: 9px; white-space: nowrap; }
 .post-public-note svg { color: #6b9476; }
+.post-ranking-note { margin: 0 0 10px; color: #8a7250; font-size: 10px; }
 .post-composer, .post-card { padding: 14px; border: 1px solid var(--line); border-radius: 11px; background: white; box-shadow: 0 3px 12px rgba(35,52,42,.025); }
 .post-composer { margin-bottom: 10px; }
 .post-composer-heading, .post-card-header { display: flex; align-items: center; gap: 9px; }
@@ -269,6 +272,7 @@ a { color: inherit; text-decoration: none; }
 .post-author { min-width: 0; flex: 1; display: grid; gap: 3px; }
 .post-author strong { overflow: hidden; color: #344a3b; font: 700 10px Inter,sans-serif; text-overflow: ellipsis; white-space: nowrap; }
 .post-author > span { color: #909b93; font-size: 8px; }
+.post-promoted-label { width: fit-content; margin-top: 3px; padding: 3px 6px; color: #81643a; background: #fbf3e5; border-radius: 4px; font-size: 8px; font-weight: 700; }
 .post-owner-actions { display: flex; align-items: center; gap: 2px; }
 .post-owner-actions .icon-button { padding: 6px; }
 .post-delete-button:hover { color: #b84d42; background: #fff3f1; }
@@ -350,6 +354,12 @@ a { color: inherit; text-decoration: none; }
 .dashboard-heading .eyebrow { margin-bottom: 5px; }
 .dashboard-heading h1 { margin: 0; font: 800 23px Inter,sans-serif; letter-spacing: -.8px; }
 .dashboard-heading > div:first-child > p:last-child { margin: 5px 0 0; color: #859188; font-size: 10px; }
+.subscription-summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 18px; padding: 16px; border: 1px solid #dfe9df; border-radius: 11px; background: #f5faf6; }
+.subscription-summary .eyebrow { margin-bottom: 5px; }
+.subscription-summary h2 { margin: 0; color: #315940; font: 700 15px Inter,sans-serif; }
+.subscription-summary p:not(.eyebrow) { margin: 5px 0; color: #6d7f72; font-size: 10px; }
+.subscription-summary small { color: #8a968e; font-size: 9px; }
+.subscription-summary > .button { flex: 0 0 auto; }
 .dashboard-avatar { display: none; }
 .dashboard-layout { display: grid; grid-template-columns: 162px minmax(0,1fr); gap: 17px; align-items: start; }
 .dashboard-nav { position: sticky; top: 95px; display: grid; gap: 4px; padding: 13px 9px; border: 1px solid var(--line); border-radius: 11px; background: white; }
@@ -946,6 +956,10 @@ a { color: inherit; text-decoration: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+@media (max-width: 620px) {
+  .subscription-summary { align-items: flex-start; flex-direction: column; }
+  .subscription-summary > .button { width: 100%; }
 }
 
 

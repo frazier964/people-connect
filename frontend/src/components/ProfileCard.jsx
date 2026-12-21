@@ -4,7 +4,7 @@ function initials(name = '') {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?'
 }
 
-export default function ProfileCard({ profile, status, onConnect, onOpen }) {
+export default function ProfileCard({ now, profile, status, onConnect, onOpen }) {
   const outgoing = status === 'pending'
   const connected = status === 'connected'
   const incoming = status === 'received'
@@ -13,6 +13,8 @@ export default function ProfileCard({ profile, status, onConnect, onOpen }) {
   const joinedLabel = joined
     ? `Joined ${new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' }).format(joined)}`
     : 'Recently joined'
+  const membershipExpiresAt = profile.membershipExpiresAt?.toDate?.() || new Date(profile.membershipExpiresAt)
+  const activeMembership = profile.membershipPackageId && membershipExpiresAt.getTime() > now
 
   return (
     <article className="profile-card">
@@ -25,6 +27,11 @@ export default function ProfileCard({ profile, status, onConnect, onOpen }) {
       <div className="profile-identity">
         <h3>{profile.fullName || 'People Connect member'}</h3>
         <span className="username">@{profile.username || 'member'}</span>
+        {activeMembership && profile.membershipPackageId !== 'basic' && (
+          <span className={`profile-membership-badge${profile.membershipPackageId.startsWith('vip-') ? ' vip' : ''}`}>
+            <Sparkles size={12} /> {profile.membershipPackageName} member
+          </span>
+        )}
         {profile.profession && <span className="profile-account-detail">{profile.profession}</span>}
       </div>
       {profile.bio && <p className="profile-bio">{profile.bio}</p>}

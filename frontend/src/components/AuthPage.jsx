@@ -133,7 +133,7 @@ export default function AuthPage({ configured, mode, onSubmit, notify }) {
               </h2>
               <p>
                 {isRegister
-                  ? 'Create one personal profile and verify your email to get started.'
+                  ? 'Create one personal profile and verify your email. Membership access starts after account approval.'
                   : isForgot ? 'We’ll send a secure reset link to your email.' : 'Pick up right where you left off.'}
               </p>
             </div>

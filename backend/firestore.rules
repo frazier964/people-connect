@@ -5,8 +5,21 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function approvedAccount(userId) {
+      let userPath = /databases/$(database)/documents/users/$(userId);
+      return exists(userPath)
+        && (!get(userPath).data.keys().hasAny(['accountStatus'])
+          || get(userPath).data.accountStatus == 'approved');
+    }
+
     function verifiedUser() {
-      return signedIn() && request.auth.token.email_verified == true;
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && approvedAccount(request.auth.uid)
+        && exists(/databases/$(database)/documents/subscriptions/$(request.auth.uid))
+        && get(/databases/$(database)/documents/subscriptions/$(request.auth.uid)).data.status == 'active'
+        && get(/databases/$(database)/documents/subscriptions/$(request.auth.uid)).data.expiresAt is timestamp
+        && get(/databases/$(database)/documents/subscriptions/$(request.auth.uid)).data.expiresAt > request.time;
     }
 
     function isOwner(userId) {
@@ -22,13 +35,29 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/usernames/$(username)).data.uid == userId;
     }
 
+    function membershipProfileMatches(userId, profile) {
+      let subscriptionPath = /databases/$(database)/documents/subscriptions/$(userId);
+      return !profile.keys().hasAny([
+          'membershipPackageId', 'membershipPackageName', 'membershipExpiresAt'
+        ])
+        || (profile.keys().hasAll([
+            'membershipPackageId', 'membershipPackageName', 'membershipExpiresAt'
+          ])
+          && exists(subscriptionPath)
+          && profile.membershipPackageId == get(subscriptionPath).data.packageId
+          && profile.membershipPackageName == get(subscriptionPath).data.packageName
+          && profile.membershipExpiresAt == get(subscriptionPath).data.expiresAt);
+    }
+
     function validUserProfile(userId) {
       return request.resource.data.keys().hasOnly([
           'uid', 'email', 'fullName', 'role', 'username', 'bio', 'phone', 'location',
           'profession', 'skills', 'availability', 'preferredDays', 'preferredTime',
           'interests', 'avatarUrl', 'showBio', 'showPhone', 'showEmail', 'showLocation',
           'showProfession', 'showSkills', 'showSchedule', 'showInterests', 'showAvatar',
-          'isPublic', 'createdAt', 'updatedAt', 'termsAcceptedAt'
+          'isPublic', 'createdAt', 'updatedAt', 'termsAcceptedAt',
+          'accountStatus', 'accountDecisionReason', 'accountDecisionBy', 'accountDecisionAt',
+          'membershipPackageId', 'membershipPackageName', 'membershipExpiresAt'
         ])
         && request.resource.data.uid == userId
         && request.resource.data.email is string
@@ -37,6 +66,15 @@ service cloud.firestore {
         && request.resource.data.fullName.size() > 0
         && request.resource.data.fullName.size() <= 80
         && request.resource.data.role == 'user'
+        && (!request.resource.data.keys().hasAny(['accountStatus'])
+          || request.resource.data.accountStatus in ['pending', 'approved', 'rejected', 'suspended'])
+        && (!request.resource.data.keys().hasAny(['accountDecisionReason'])
+          || (request.resource.data.accountDecisionReason is string
+            && request.resource.data.accountDecisionReason.size() <= 500))
+        && (!request.resource.data.keys().hasAny(['accountDecisionBy'])
+          || request.resource.data.accountDecisionBy is string)
+        && (!request.resource.data.keys().hasAny(['accountDecisionAt'])
+          || request.resource.data.accountDecisionAt is timestamp)
         && validUsername(request.resource.data.username)
         && request.resource.data.bio is string
         && request.resource.data.bio.size() <= 240
@@ -72,6 +110,7 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time
         && (!request.resource.data.keys().hasAny(['termsAcceptedAt'])
           || request.resource.data.termsAcceptedAt is timestamp)
+        && membershipProfileMatches(userId, request.resource.data)
         && hasUsernameClaim(userId, request.resource.data.username);
     }
 
@@ -90,7 +129,8 @@ service cloud.firestore {
       return request.resource.data.keys().hasOnly([
           'uid', 'fullName', 'username', 'bio', 'phone', 'email', 'location', 'profession',
           'skills', 'availability', 'preferredDays', 'preferredTime', 'interests', 'avatarUrl',
-          'isPublic', 'createdAt', 'updatedAt'
+          'isPublic', 'createdAt', 'updatedAt',
+          'membershipPackageId', 'membershipPackageName', 'membershipExpiresAt'
         ])
         && request.resource.data.uid == userId
         && request.resource.data.fullName is string
@@ -105,6 +145,13 @@ service cloud.firestore {
         && nextUser.username == request.resource.data.username
         && nextUser.isPublic == request.resource.data.isPublic
         && nextUser.createdAt == request.resource.data.createdAt
+        && membershipProfileMatches(userId, nextUser)
+        && (!request.resource.data.keys().hasAny(['membershipPackageId'])
+          || request.resource.data.membershipPackageId == nextUser.membershipPackageId)
+        && (!request.resource.data.keys().hasAny(['membershipPackageName'])
+          || request.resource.data.membershipPackageName == nextUser.membershipPackageName)
+        && (!request.resource.data.keys().hasAny(['membershipExpiresAt'])
+          || request.resource.data.membershipExpiresAt == nextUser.membershipExpiresAt)
         && hasUsernameClaim(userId, request.resource.data.username)
         && (request.resource.data.isPublic
           || !request.resource.data.keys().hasAny([
@@ -213,6 +260,10 @@ service cloud.firestore {
       allow read, delete: if isOwner(userId);
       allow create: if isOwner(userId)
         && validUserProfile(userId)
+        && request.resource.data.accountStatus == 'pending'
+        && !request.resource.data.keys().hasAny([
+          'accountDecisionReason', 'accountDecisionBy', 'accountDecisionAt'
+        ])
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.termsAcceptedAt == request.time
         && request.resource.data.isPublic == false
@@ -235,11 +286,22 @@ service cloud.firestore {
         && (!resource.data.keys().hasAny(['termsAcceptedAt'])
           || request.resource.data.termsAcceptedAt == resource.data.termsAcceptedAt)
         && (!resource.data.keys().hasAny(['role']) || resource.data.role == 'user')
+        && (resource.data.keys().hasAny(['accountStatus'])
+          ? request.resource.data.accountStatus == resource.data.accountStatus
+          : !request.resource.data.keys().hasAny(['accountStatus']))
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'accountDecisionReason', 'accountDecisionBy', 'accountDecisionAt'
+        ])
         && (!resource.data.keys().hasAny(['username'])
           || request.resource.data.username == resource.data.username
           || !existsAfter(/databases/$(database)/documents/usernames/$(resource.data.username)))
         && existsAfter(/databases/$(database)/documents/publicProfiles/$(userId))
         && getAfter(/databases/$(database)/documents/publicProfiles/$(userId)).data.username == request.resource.data.username;
+    }
+
+    match /membershipAccess/{userId} {
+      allow get: if isOwner(userId);
+      allow list, create, update, delete: if false;
     }
 
     match /publicProfiles/{userId} {
@@ -429,9 +491,9 @@ service cloud.firestore {
     }
 
     match /notifications/{notificationId} {
-      allow read: if verifiedUser()
+      allow read: if signedIn()
         && (resource.data.recipientId == request.auth.uid || resource.data.senderId == request.auth.uid);
-      allow update: if verifiedUser()
+      allow update: if signedIn()
         && resource.data.recipientId == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead'])
         && request.resource.data.isRead is bool;

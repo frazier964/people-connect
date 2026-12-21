@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import { deleteApp, initializeApp } from 'firebase/app'
 import {
   applyActionCode, connectAuthEmulator, createUserWithEmailAndPassword, inMemoryPersistence,
@@ -13,6 +14,7 @@ import { connectStorageEmulator, getDownloadURL, getStorage, listAll, ref, uploa
 import { publicProfileFrom } from './src/lib/profiles.js'
 
 const projectId = 'demo-people-connect'
+const require = createRequire(import.meta.url)
 const app = initializeApp({
   apiKey: 'demo-api-key',
   authDomain: `${projectId}.firebaseapp.com`,
@@ -47,12 +49,69 @@ async function verifyEmail(user) {
   assert.equal(user.emailVerified, true)
 }
 
+async function setMembershipExpiry(uid, expiresAt) {
+  const membershipFields = {
+    status: { stringValue: 'active' },
+    packageId: { stringValue: 'vip-monthly' },
+    expiresAt: { timestampValue: expiresAt.toISOString() },
+  }
+  for (const collectionName of ['subscriptions', 'membershipAccess']) {
+    const fields = collectionName === 'subscriptions'
+      ? {
+          ...membershipFields,
+          userId: { stringValue: uid },
+          packageName: { stringValue: 'VIP Monthly' },
+          amount: { integerValue: '2000' },
+          durationDays: { integerValue: '30' },
+          currency: { stringValue: 'KES' },
+          startedAt: { timestampValue: new Date(expiresAt.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString() },
+        }
+      : membershipFields
+    const response = await fetch(
+      `http://127.0.0.1:8080/v1/projects/${projectId}/databases/(default)/documents/${collectionName}/${uid}`,
+      {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields }),
+      },
+    )
+    assert.equal(response.ok, true, `${collectionName} fixture should be written: ${await response.text()}`)
+  }
+}
+
+async function setAccountStatus(uid, status) {
+  const response = await fetch(
+    `http://127.0.0.1:8080/v1/projects/${projectId}/databases/(default)/documents/users/${uid}?updateMask.fieldPaths=accountStatus`,
+    {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { accountStatus: { stringValue: status } } }),
+    },
+  )
+  assert.equal(response.ok, true, `account status fixture should be written: ${await response.text()}`)
+}
+
+async function expireMembership(uid, expiresAt) {
+  for (const collectionName of ['subscriptions', 'membershipAccess']) {
+    const response = await fetch(
+      `http://127.0.0.1:8080/v1/projects/${projectId}/databases/(default)/documents/${collectionName}/${uid}?updateMask.fieldPaths=expiresAt`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields: { expiresAt: { timestampValue: expiresAt.toISOString() } } }),
+      },
+    )
+    assert.equal(response.ok, true, `${collectionName} expiry should be updated: ${await response.text()}`)
+  }
+}
+
 async function createInitialProfile(user, username) {
   const profile = {
     uid: user.uid,
     email: user.email,
     fullName: 'Emulator Member',
     role: 'user',
+    accountStatus: 'pending',
     username,
     bio: '',
     phone: '5550100',
@@ -97,8 +156,344 @@ async function updateMemberProfile(user, updates) {
   })
 }
 
+async function paymentApiRequest(baseUrl, path, user, method = 'GET', body) {
+  const token = user ? await user.getIdToken() : null
+  const response = await fetch(`${baseUrl}/api/payments${path}`, {
+    method,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  })
+  return { status: response.status, data: await response.json() }
+}
+
+async function superadminApiRequest(baseUrl, path, user, method = 'GET', body) {
+  const response = await fetch(`${baseUrl}/api/superadmin${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${await user.getIdToken()}`,
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  })
+  return { status: response.status, data: await response.json() }
+}
+
+async function profileApiUpdate(baseUrl, user, updates) {
+  const response = await fetch(`${baseUrl}/api/profiles/me`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${await user.getIdToken()}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(updates),
+  })
+  return { status: response.status, data: await response.json() }
+}
+
+async function verifyThenApprovePayment(baseUrl, requestId, superadmin, reference, amount) {
+  const verification = await paymentApiRequest(
+    baseUrl,
+    `/admin/requests/${requestId}/verify`,
+    superadmin,
+    'POST',
+    { transactionReference: reference, confirmedAmount: amount },
+  )
+  assert.equal(verification.status, 200)
+  return paymentApiRequest(baseUrl, `/admin/requests/${requestId}/approve`, superadmin, 'POST', {})
+}
+
+async function runPaymentApiSmoke(superadmin, member) {
+  process.env.FIREBASE_PROJECT_ID = projectId
+  process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
+  process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099'
+  process.env.MPESA_PAYMENT_NUMBER = '0114720935'
+  process.env.SUPERADMIN_UID = superadmin.uid
+  const { auth: adminAuth } = require('../backend/src/config/firebase')
+  await adminAuth.setCustomUserClaims(superadmin.uid, { role: 'superadmin' })
+  await superadmin.getIdToken(true)
+  const api = require('../backend/src/server.js')
+  const server = api.listen(0)
+
+  try {
+    const address = await new Promise((resolve, reject) => {
+      server.once('listening', () => resolve(server.address()))
+      server.once('error', reject)
+    })
+    const baseUrl = `http://127.0.0.1:${address.port}`
+    const config = await paymentApiRequest(baseUrl, '/config', null)
+    assert.equal(config.status, 200)
+    assert.equal(config.data.destination, '0114720935')
+    assert.deepEqual(config.data.packages.map(({ id, amount, durationDays }) => [id, amount, durationDays]), [
+      ['basic', 300, 7],
+      ['premium', 500, 7],
+      ['vip-weekly', 1000, 7],
+      ['vip-monthly', 2000, 30],
+    ])
+
+    assert.equal((await superadminApiRequest(baseUrl, '/me', superadmin)).status, 200)
+    assert.equal((await superadminApiRequest(baseUrl, '/overview', member)).status, 403)
+    const selfApprovalChange = await superadminApiRequest(
+      baseUrl,
+      `/accounts/${superadmin.uid}/action`,
+      superadmin,
+      'POST',
+      { action: 'suspend', reason: 'Self-service role changes must be rejected.' },
+    )
+    assert.equal(selfApprovalChange.status, 400)
+    assert.equal((await paymentApiRequest(baseUrl, '/me', member)).data.accountStatus, 'pending')
+    const unapprovedPaymentRequest = await paymentApiRequest(baseUrl, '/requests', member, 'POST', {
+      packageId: 'basic',
+      transactionReference: 'PCPENDING01',
+    })
+    assert.equal(unapprovedPaymentRequest.status, 403, 'pending accounts cannot request membership')
+    const accountApproval = await superadminApiRequest(baseUrl, `/accounts/${member.uid}/action`, superadmin, 'POST', {
+      action: 'approve',
+      reason: 'Identity reviewed and approved.',
+    })
+    assert.equal(accountApproval.status, 200)
+    const accountDetails = await superadminApiRequest(baseUrl, `/accounts/${member.uid}`, superadmin)
+    assert.equal(accountDetails.status, 200)
+    assert.equal(accountDetails.data.account.accountStatus, 'approved')
+    assert.equal(accountDetails.data.account.email, member.email)
+    const noMembership = await paymentApiRequest(baseUrl, '/me', member)
+    assert.equal(noMembership.status, 200)
+    assert.equal(noMembership.data.subscription, null)
+    assert.equal(noMembership.data.accountStatus, 'approved')
+    const blockedProfileUpdate = await profileApiUpdate(baseUrl, member, { bio: 'Membership required' })
+    assert.equal(blockedProfileUpdate.status, 403)
+    const pending = await paymentApiRequest(baseUrl, '/requests', member, 'POST', {
+      packageId: 'vip-monthly',
+      transactionReference: 'PCVIP0001',
+    })
+    assert.equal(pending.status, 201)
+    const pendingStatus = await paymentApiRequest(baseUrl, '/me', member)
+    assert.equal(pendingStatus.data.subscription, null, 'a submitted transaction reference must not activate a membership')
+    const adminQueue = await paymentApiRequest(baseUrl, '/admin/requests', superadmin)
+    assert.ok(adminQueue.data.requests.some((request) => request.id === pending.data.request.id))
+    const unauthorizedAdmin = await paymentApiRequest(baseUrl, '/admin/requests', member)
+    assert.equal(unauthorizedAdmin.status, 403)
+
+    const wrongAmount = await paymentApiRequest(
+      baseUrl,
+      `/admin/requests/${pending.data.request.id}/verify`,
+      superadmin,
+      'POST',
+      { transactionReference: 'PCVIP0001', confirmedAmount: 1000 },
+    )
+    assert.equal(wrongAmount.status, 400)
+    const monthlyVerification = await paymentApiRequest(
+      baseUrl,
+      `/admin/requests/${pending.data.request.id}/verify`,
+      superadmin,
+      'POST',
+      { transactionReference: 'PCVIP0001', confirmedAmount: 2000 },
+    )
+    assert.equal(monthlyVerification.status, 200)
+    assert.equal((await paymentApiRequest(baseUrl, '/me', member)).data.subscription, null,
+      'verified payment must still await a separate membership approval')
+    const monthlyApproval = await paymentApiRequest(
+      baseUrl,
+      `/admin/requests/${pending.data.request.id}/approve`,
+      superadmin,
+      'POST',
+      {},
+    )
+    assert.equal(monthlyApproval.status, 200)
+    const repeatedApproval = await paymentApiRequest(
+      baseUrl,
+      `/admin/requests/${pending.data.request.id}/approve`,
+      superadmin,
+      'POST',
+      {},
+    )
+    assert.equal(repeatedApproval.status, 409, 'an approval must not be replayed')
+    let activeMembership = (await paymentApiRequest(baseUrl, '/me', member)).data.subscription
+    assert.equal(activeMembership.packageId, 'vip-monthly')
+    assert.equal(
+      Date.parse(activeMembership.expiresAt) - Date.parse(activeMembership.startedAt),
+      30 * 24 * 60 * 60 * 1000,
+    )
+    assert.equal(activeMembership.status, 'active')
+    assert.equal(activeMembership.daysRemaining, 30)
+    const activeProfileUpdate = await profileApiUpdate(baseUrl, member, { bio: 'Active membership update' })
+    assert.equal(activeProfileUpdate.status, 200)
+
+    await updateMemberProfile(member, { bio: 'Verified VIP Monthly profile' })
+    const publicProfile = (await getDoc(doc(db, 'publicProfiles', member.uid))).data()
+    assert.equal(publicProfile.membershipPackageId, 'vip-monthly')
+    assert.equal((await getDoc(doc(db, 'membershipAccess', member.uid))).data().packageId, 'vip-monthly')
+    await expectDenied(
+      () => getDoc(doc(db, 'membershipAccess', superadmin.uid)),
+      'another member private membership access',
+    )
+    await expectDenied(
+      () => setDoc(doc(db, 'membershipAccess', member.uid), {
+        status: 'active',
+        packageId: 'vip-monthly',
+        expiresAt: serverTimestamp(),
+      }),
+      'client membership access modification',
+    )
+
+    const duplicateReferenceRequest = await paymentApiRequest(baseUrl, '/requests', member, 'POST', {
+      packageId: 'basic',
+      transactionReference: 'PCVIP0001',
+    })
+    assert.equal(duplicateReferenceRequest.status, 201)
+    const duplicateReferenceApproval = await paymentApiRequest(
+      baseUrl,
+      `/admin/requests/${duplicateReferenceRequest.data.request.id}/verify`,
+      superadmin,
+      'POST',
+      { transactionReference: 'PCVIP0001', confirmedAmount: 300 },
+    )
+    assert.equal(duplicateReferenceApproval.status, 409, 'a provider transaction may only be credited once')
+
+    const weeklyRequest = await paymentApiRequest(baseUrl, '/requests', member, 'POST', {
+      packageId: 'basic',
+      transactionReference: 'PCBASIC001',
+    })
+    const weeklyApproval = await verifyThenApprovePayment(
+      baseUrl,
+      weeklyRequest.data.request.id,
+      superadmin,
+      'PCBASIC001',
+      300,
+    )
+    assert.equal(weeklyApproval.status, 200)
+    activeMembership = (await paymentApiRequest(baseUrl, '/me', member)).data.subscription
+    assert.equal(activeMembership.packageId, 'basic')
+    assert.equal(activeMembership.durationDays, 7)
+    assert.equal(Date.parse(activeMembership.expiresAt) - Date.parse(activeMembership.startedAt), 7 * 24 * 60 * 60 * 1000)
+
+    const premiumRequest = await paymentApiRequest(baseUrl, '/requests', member, 'POST', {
+      packageId: 'premium',
+      transactionReference: 'PCPREM001',
+    })
+    const premiumApproval = await verifyThenApprovePayment(
+      baseUrl,
+      premiumRequest.data.request.id,
+      superadmin,
+      'PCPREM001',
+      500,
+    )
+    assert.equal(premiumApproval.status, 200)
+    activeMembership = (await paymentApiRequest(baseUrl, '/me', member)).data.subscription
+    assert.equal(activeMembership.packageId, 'premium')
+    assert.equal(activeMembership.durationDays, 7)
+    assert.equal(Date.parse(activeMembership.expiresAt) - Date.parse(activeMembership.startedAt), 7 * 24 * 60 * 60 * 1000)
+
+    const vipWeeklyRequest = await paymentApiRequest(baseUrl, '/requests', member, 'POST', {
+      packageId: 'vip-weekly',
+      transactionReference: 'PCVIPW001',
+    })
+    const vipWeeklyApproval = await verifyThenApprovePayment(
+      baseUrl,
+      vipWeeklyRequest.data.request.id,
+      superadmin,
+      'PCVIPW001',
+      1000,
+    )
+    assert.equal(vipWeeklyApproval.status, 200)
+    activeMembership = (await paymentApiRequest(baseUrl, '/me', member)).data.subscription
+    assert.equal(activeMembership.packageId, 'vip-weekly')
+    assert.equal(activeMembership.durationDays, 7)
+    assert.equal(Date.parse(activeMembership.expiresAt) - Date.parse(activeMembership.startedAt), 7 * 24 * 60 * 60 * 1000)
+
+    const upgradeRequest = await paymentApiRequest(baseUrl, '/requests', member, 'POST', {
+      packageId: 'vip-monthly',
+      transactionReference: 'PCVIP0002',
+    })
+    const upgradeApproval = await verifyThenApprovePayment(
+      baseUrl,
+      upgradeRequest.data.request.id,
+      superadmin,
+      'PCVIP0002',
+      2000,
+    )
+    assert.equal(upgradeApproval.status, 200)
+    activeMembership = (await paymentApiRequest(baseUrl, '/me', member)).data.subscription
+    assert.equal(activeMembership.packageId, 'vip-monthly')
+    assert.equal(activeMembership.durationDays, 30)
+
+    const failedRequest = await paymentApiRequest(baseUrl, '/requests', member, 'POST', {
+      packageId: 'vip-monthly',
+      transactionReference: 'PCFAIL001',
+    })
+    const rejectedPayment = await paymentApiRequest(
+      baseUrl,
+      `/admin/requests/${failedRequest.data.request.id}/reject`,
+      superadmin,
+      'POST',
+      { reason: 'The transaction reference was not present in the official M-Pesa account.' },
+    )
+    assert.equal(rejectedPayment.status, 200)
+    assert.equal((await paymentApiRequest(baseUrl, '/me', member)).data.subscription.packageId, 'vip-monthly')
+
+    const refundRequest = await paymentApiRequest(baseUrl, '/requests', member, 'POST', {
+      packageId: 'basic',
+      transactionReference: 'PCREFUND01',
+    })
+    const refundVerification = await paymentApiRequest(
+      baseUrl,
+      `/admin/requests/${refundRequest.data.request.id}/verify`,
+      superadmin,
+      'POST',
+      { transactionReference: 'PCREFUND01', confirmedAmount: 300 },
+    )
+    assert.equal(refundVerification.status, 200)
+    const refundPending = await paymentApiRequest(
+      baseUrl,
+      `/admin/requests/${refundRequest.data.request.id}/reject`,
+      superadmin,
+      'POST',
+      { reason: 'Membership request could not be approved.' },
+    )
+    assert.equal(refundPending.status, 200)
+    let memberAccess = await paymentApiRequest(baseUrl, '/me', member)
+    const pendingRefund = memberAccess.data.requests.find((request) => request.id === refundRequest.data.request.id)
+    assert.equal(pendingRefund.status, 'refund_pending')
+    assert.equal(pendingRefund.refundStatus, 'pending')
+    const refundResolution = await paymentApiRequest(
+      baseUrl,
+      `/admin/requests/${refundRequest.data.request.id}/refund-resolution`,
+      superadmin,
+      'POST',
+      { resolution: 'refunded', reason: 'Refund sent to the payer.' },
+    )
+    assert.equal(refundResolution.status, 200)
+    memberAccess = await paymentApiRequest(baseUrl, '/me', member)
+    assert.equal(memberAccess.data.requests.find((request) => request.id === refundRequest.data.request.id).refundStatus, 'refunded')
+
+    const report = await paymentApiRequest(baseUrl, '/admin/report?packageId=vip-monthly', superadmin)
+    assert.equal(report.status, 200)
+    assert.equal(report.data.monthlyRevenue, 4000)
+    assert.ok(report.data.subscriptions.some((subscription) => subscription.userId === member.uid && subscription.status === 'active'))
+    const monthlyHistory = report.data.subscriptions.filter((subscription) => subscription.userId === member.uid)
+    assert.equal(monthlyHistory.length, 2)
+    assert.ok(monthlyHistory.some((subscription) => subscription.status === 'replaced'))
+    assert.ok(monthlyHistory.every((subscription) => typeof subscription.startedAt === 'string'))
+    assert.ok(report.data.payments.some((payment) => payment.status === 'approved' && payment.packageId === 'vip-monthly'))
+    assert.ok(report.data.payments.some((payment) => payment.status === 'rejected' && payment.packageId === 'vip-monthly'))
+    const fullReport = await paymentApiRequest(baseUrl, '/admin/report', superadmin)
+    assert.ok(fullReport.data.payments.some((payment) => payment.status === 'approved' && payment.packageId === 'premium'))
+    assert.ok(fullReport.data.payments.some((payment) => payment.status === 'approved' && payment.packageId === 'vip-weekly'))
+    assert.ok(fullReport.data.payments.every((payment) => payment.subscriptionExpiresAt || payment.status !== 'approved'))
+    await expireMembership(member.uid, new Date(Date.now() - 1000))
+    const expiredAccess = await paymentApiRequest(baseUrl, '/me', member)
+    assert.equal(expiredAccess.data.subscription.status, 'expired')
+    const expiredReport = await paymentApiRequest(baseUrl, '/admin/report?packageId=vip-monthly', superadmin)
+    assert.ok(expiredReport.data.subscriptions.some((subscription) => subscription.userId === member.uid && subscription.status === 'expired'))
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+  }
+}
+
 async function main() {
-  const firstEmail = `member-${Date.now()}@example.test`
+  const firstEmail = 'officialmablaryyvisuals@gmail.com'
   const firstPassword = 'SmokeTest123!'
   const first = await createUserWithEmailAndPassword(auth, firstEmail, firstPassword)
   await createInitialProfile(first.user, `member${Date.now()}`)
@@ -129,6 +524,25 @@ async function main() {
   )
 
   await verifyEmail(first.user)
+  assert.equal((await getDoc(privateProfileRef)).data().accountStatus, 'pending')
+  await expectDenied(
+    () => updateMemberProfile(first.user, { accountStatus: 'approved' }),
+    'client account approval change',
+  )
+  await expectDenied(
+    () => updateMemberProfile(first.user, { role: 'superadmin' }),
+    'client Superadmin role assignment',
+  )
+  await expectDenied(
+    () => updateMemberProfile(first.user, { bio: 'Unapproved edit' }),
+    'verified profile edit before account approval',
+  )
+  await setAccountStatus(first.user.uid, 'approved')
+  await expectDenied(
+    () => updateMemberProfile(first.user, { bio: 'Verified but unpaid edit' }),
+    'approved account without membership profile edit',
+  )
+  await setMembershipExpiry(first.user.uid, new Date(Date.now() + 30 * 24 * 60 * 60 * 1000))
   const upload = await uploadBytes(
     ref(storage, `profilePictures/${first.user.uid}/avatar`),
     new Uint8Array([137, 80, 78, 71]),
@@ -254,7 +668,10 @@ async function main() {
   assert.equal((await getDoc(ownPost)).data().content, 'Edited by the author')
   const secondEmail = `viewer-${Date.now()}@example.test`
   const second = await createUserWithEmailAndPassword(auth, secondEmail, firstPassword)
+  await createInitialProfile(second.user, `viewer${Date.now()}`)
   await verifyEmail(second.user)
+  await setAccountStatus(second.user.uid, 'approved')
+  await setMembershipExpiry(second.user.uid, new Date(Date.now() + 30 * 24 * 60 * 60 * 1000))
   assert.equal((await getDoc(ownPost)).data().content, 'Edited by the author')
   await expectDenied(() => getDoc(reportRef), 'other member private post report read')
   const secondReactionRef = doc(db, 'posts', ownPost.id, 'reactions', second.user.uid)
@@ -297,6 +714,7 @@ async function main() {
   await deleteDoc(recoveryClaimRef)
   const recoveredProfile = {
     ...recoveryPrivateData,
+    accountStatus: 'pending',
     createdAt: serverTimestamp(),
     isPublic: false,
     showBio: false,
@@ -318,10 +736,23 @@ async function main() {
     transaction.set(recoveryPrivateRef, recoveredProfile)
     transaction.set(recoveryPublicRef, publicProfileFrom(recoveredProfile))
   })
+  await setAccountStatus(first.user.uid, 'approved')
   assert.equal((await getDoc(recoveryPrivateRef)).data().username, recoveryPrivateData.username)
   await updateMemberProfile(first.user, { isPublic: true, showBio: true })
   assert.equal((await getDoc(recoveryPrivateRef)).data().bio, recoveryPrivateData.bio)
-  console.log('Firebase emulator smoke tests passed: registration, verification, profile saving and recovery, profile privacy and projection, profile/post media listing, post reactions, comments, saved posts, private report ownership/deletion, and password reset.')
+  const payerEmail = `payer-${Date.now()}@example.test`
+  const payer = await createUserWithEmailAndPassword(auth, payerEmail, firstPassword)
+  await createInitialProfile(payer.user, `payer${Date.now()}`)
+  await verifyEmail(payer.user)
+  await runPaymentApiSmoke(first.user, payer.user)
+  await signOut(auth)
+  await signInWithEmailAndPassword(auth, firstEmail, firstPassword)
+  await setMembershipExpiry(first.user.uid, new Date(Date.now() - 1000))
+  await expectDenied(
+    () => updateMemberProfile(first.user, { bio: 'Expired member edit' }),
+    'expired membership profile edit',
+  )
+  console.log('Firebase and payment API emulator tests passed: four package prices/terms, pending and rejected payments, manual admin approval, duplicate reference protection, weekly/monthly upgrades, expiry enforcement, subscriber reports, profile saving/recovery, media, feed engagement, private reports, and password reset.')
   await deleteApp(app)
 }
 

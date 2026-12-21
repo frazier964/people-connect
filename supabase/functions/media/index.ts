@@ -58,7 +58,7 @@ function getStorage() {
   return storageClient;
 }
 
-async function authenticate(request: Request) {
+async function authenticate(request: Request): Promise<{ userId: string; token: string; projectId: string; payload: JWTPayload }> {
   const authorization = request.headers.get("authorization");
   const token = authorization?.match(/^Bearer (.+)$/i)?.[1];
   if (!token) throw new RequestError("Sign in before managing media.", 401);
@@ -81,7 +81,47 @@ async function authenticate(request: Request) {
   if (payload.email_verified !== true) {
     throw new RequestError("Verify your email before uploading media.", 403);
   }
-  return payload.sub;
+  return { userId: payload.sub, token, projectId, payload };
+}
+
+function requireSuperadmin(userId: string, payload: JWTPayload) {
+  if (userId !== Deno.env.get("SUPERADMIN_UID")
+    || payload.email !== "officialmablaryyvisuals@gmail.com"
+    || payload.role !== "superadmin"
+    || payload.email_verified !== true) {
+    throw new RequestError("Superadmin access is required.", 403);
+  }
+}
+
+async function requireActiveMembership(userId: string, token: string, projectId: string) {
+  const documentUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/membershipAccess/${encodeURIComponent(userId)}`;
+  let response: Response;
+  try {
+    response = await fetch(documentUrl, { headers: { Authorization: `Bearer ${token}` } });
+  } catch {
+    throw new RequestError("Membership access could not be verified. Please try again.", 503);
+  }
+  if (response.status === 404) {
+    throw new RequestError("An active membership is required to upload media.", 403);
+  }
+  if (!response.ok) {
+    throw new RequestError("Membership access could not be verified. Please try again.", 503);
+  }
+  const document = await response.json() as {
+    fields?: {
+      status?: { stringValue?: unknown };
+      accountStatus?: { stringValue?: unknown };
+      expiresAt?: { timestampValue?: unknown };
+    };
+  };
+  const status = document.fields?.status?.stringValue;
+  const accountStatus = document.fields?.accountStatus?.stringValue;
+  const expiresAt = document.fields?.expiresAt?.timestampValue;
+  const expiresAtMillis = typeof expiresAt === "string" ? Date.parse(expiresAt) : Number.NaN;
+  if ((accountStatus !== undefined && accountStatus !== "approved")
+    || status !== "active" || !Number.isFinite(expiresAtMillis) || expiresAtMillis <= Date.now()) {
+    throw new RequestError("An active membership is required to upload media.", 403);
+  }
 }
 
 function safeFileName(name: unknown) {
@@ -239,13 +279,22 @@ async function deleteUserMedia(userId: string) {
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
-    const userId = await authenticate(request);
+    const { userId, token, projectId, payload } = await authenticate(request);
     const action = new URL(request.url).pathname.split("/").pop();
     if (action === "sign-upload" && request.method === "POST") {
+      await requireActiveMembership(userId, token, projectId);
       return jsonResponse(await signUpload(userId, await readJson(request)));
     }
     if (action === "delete" && request.method === "POST") {
       return jsonResponse(await deleteMedia(userId, await readJson(request)));
+    }
+    if (action === "moderate-delete" && request.method === "POST") {
+      requireSuperadmin(userId, payload);
+      const body = await readJson(request);
+      if (typeof body.userId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(body.userId)) {
+        throw new RequestError("The post owner ID is invalid.");
+      }
+      return jsonResponse(await deleteMedia(body.userId, body));
     }
     if (action === "user-media" && request.method === "DELETE") {
       return jsonResponse(await deleteUserMedia(userId));

@@ -16,6 +16,19 @@ import { db } from '../firebase/firebase'
 
 const PAGE_SIZE = 18
 const QUERY_TIMEOUT_MS = 15000
+const PROFILE_PRIORITY = { basic: 1, premium: 2, 'vip-weekly': 3, 'vip-monthly': 4 }
+
+function rankProfiles(profiles) {
+  return [...profiles].sort((first, second) => {
+    const activePriority = (profile) => {
+      const expiry = profile.membershipExpiresAt?.toMillis?.() || Date.parse(profile.membershipExpiresAt) || 0
+      return expiry > Date.now() ? PROFILE_PRIORITY[profile.membershipPackageId] || 0 : 0
+    }
+    const priorityDifference = activePriority(second) - activePriority(first)
+    if (priorityDifference) return priorityDifference
+    return (second.createdAt?.toMillis?.() || 0) - (first.createdAt?.toMillis?.() || 0)
+  })
+}
 
 function getServerSnapshot(reference) {
   return new Promise((resolve, reject) => {
@@ -73,13 +86,13 @@ export async function fetchPublicProfiles(cursor = null) {
     const cursorIndex = cursor ? orderedDocs.findIndex((item) => item.id === cursor.id) : -1
     const pageDocs = orderedDocs.slice(cursorIndex + 1, cursorIndex + 1 + PAGE_SIZE)
     return {
-      profiles: pageDocs.map((item) => ({ id: item.id, ...item.data() })),
+      profiles: rankProfiles(pageDocs.map((item) => ({ id: item.id, ...item.data() }))),
       cursor: pageDocs.at(-1) || null,
       hasMore: cursorIndex + 1 + PAGE_SIZE < orderedDocs.length,
     }
   }
   return {
-    profiles: snapshot.docs.map((item) => ({ id: item.id, ...item.data() })),
+    profiles: rankProfiles(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))),
     cursor: snapshot.docs.at(-1) || null,
     hasMore: snapshot.docs.length === PAGE_SIZE,
   }

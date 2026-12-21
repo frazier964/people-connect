@@ -86,3 +86,10 @@ export async function deleteMedia(paths) {
 export async function deleteUserMedia() {
   await mediaRequest('/user-media')
 }
+
+export async function deleteModeratedMedia(userId, paths) {
+  if (!userId || !Array.isArray(paths) || paths.length > 5) {
+    throw new Error('The moderation media request is invalid.')
+  }
+  if (paths.length) await mediaRequest('/moderate-delete', { userId, paths })
+}

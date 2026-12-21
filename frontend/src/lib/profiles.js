@@ -7,6 +7,9 @@ export function publicProfileFrom(profile) {
     createdAt: profile.createdAt,
     updatedAt: profile.updatedAt,
   }
+  if (profile.membershipPackageId) publicProfile.membershipPackageId = profile.membershipPackageId
+  if (profile.membershipPackageName) publicProfile.membershipPackageName = profile.membershipPackageName
+  if (profile.membershipExpiresAt) publicProfile.membershipExpiresAt = profile.membershipExpiresAt
 
   if (publicProfile.isPublic) {
     if (profile.showBio && profile.bio) publicProfile.bio = profile.bio

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Check, Copy, Edit3, Globe2, Image, LoaderCircle, MessageCircle, MessageSquareText, MoreHorizontal, Plus, Send, ThumbsUp, Trash2, Video, X } from 'lucide-react'
 import { useAuth } from '../context/auth'
 import {
@@ -218,6 +219,7 @@ function PostCard({ post, user, profile, notify }) {
         <div className="post-author">
           <strong>{post.authorName}</strong>
           <span>@{post.authorUsername} · {formatPostDate(post.createdAt)}{post.updatedAt?.toMillis?.() !== post.createdAt?.toMillis?.() ? ' · Edited' : ''}</span>
+          {post.promoted && <small className="post-promoted-label">Promoted · {post.membershipPackageName}</small>}
         </div>
         <div className="post-options" ref={menuRef}>
           <button aria-expanded={menuOpen} aria-label="Post options" className="icon-button" onClick={() => setMenuOpen((open) => !open)} type="button"><MoreHorizontal size={18} /></button>
@@ -278,14 +280,17 @@ function PostCard({ post, user, profile, notify }) {
         {counts?.comments > 50 && <p className="comments-truncated">Showing the 50 most recent comments.</p>}
       </section>}
       <footer className="post-card-footer"><Globe2 size={14} /><span>Public post</span></footer>
-      {preview && <div aria-label="Post attachment preview" aria-modal="true" className="media-lightbox" onClick={() => setPreviewIndex(null)} role="dialog">
-        <button aria-label="Close preview" className="media-lightbox-close" onClick={() => setPreviewIndex(null)} type="button"><X size={22} /></button>
-        {attachments.length > 1 && <button aria-label="Previous attachment" className="media-lightbox-nav previous" onClick={(event) => { event.stopPropagation(); setPreviewIndex((previewIndex - 1 + attachments.length) % attachments.length) }} type="button">‹</button>}
-        {failedMedia[preview.path || preview.url]
-          ? <div className="media-error lightbox-error"><Image size={24} /><span>This media could not be loaded.</span></div>
-          : preview.type === 'video' ? <video controls onClick={(event) => event.stopPropagation()} onError={() => setFailedMedia((current) => ({ ...current, [preview.path || preview.url]: true }))} src={preview.url} /> : <img alt={preview.name || 'Expanded post photo'} onClick={(event) => event.stopPropagation()} onError={() => setFailedMedia((current) => ({ ...current, [preview.path || preview.url]: true }))} src={preview.url} />}
-        {attachments.length > 1 && <button aria-label="Next attachment" className="media-lightbox-nav next" onClick={(event) => { event.stopPropagation(); setPreviewIndex((previewIndex + 1) % attachments.length) }} type="button">›</button>}
-      </div>}
+      {preview && createPortal(
+        <div aria-label="Post attachment preview" aria-modal="true" className="media-lightbox" onClick={() => setPreviewIndex(null)} role="dialog">
+          <button aria-label="Close preview" className="media-lightbox-close" onClick={() => setPreviewIndex(null)} type="button"><X size={22} /></button>
+          {attachments.length > 1 && <button aria-label="Previous attachment" className="media-lightbox-nav previous" onClick={(event) => { event.stopPropagation(); setPreviewIndex((previewIndex - 1 + attachments.length) % attachments.length) }} type="button">‹</button>}
+          {failedMedia[preview.path || preview.url]
+            ? <div className="media-error lightbox-error"><Image size={24} /><span>This media could not be loaded.</span></div>
+            : preview.type === 'video' ? <video controls onClick={(event) => event.stopPropagation()} onError={() => setFailedMedia((current) => ({ ...current, [preview.path || preview.url]: true }))} src={preview.url} /> : <img alt={preview.name || 'Expanded post photo'} onClick={(event) => event.stopPropagation()} onError={() => setFailedMedia((current) => ({ ...current, [preview.path || preview.url]: true }))} src={preview.url} />}
+          {attachments.length > 1 && <button aria-label="Next attachment" className="media-lightbox-nav next" onClick={(event) => { event.stopPropagation(); setPreviewIndex((previewIndex + 1) % attachments.length) }} type="button">›</button>}
+        </div>,
+        document.body,
+      )}
     </article>
   )
 }
@@ -305,6 +310,7 @@ export default function PostFeed({ configured, user, profile, notify }) {
   const [loadingMore, setLoadingMore] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [loadError, setLoadError] = useState('')
+  const [rankingWarning, setRankingWarning] = useState('')
 
   useEffect(() => () => previewUrls.current.forEach((url) => URL.revokeObjectURL(url)), [])
 
@@ -320,23 +326,28 @@ export default function PostFeed({ configured, user, profile, notify }) {
       setPosts(page.posts)
       setCursor(page.cursor)
       setHasMore(page.hasMore)
+      setRankingWarning(page.rankingError ? 'Promoted ranking is unavailable. Showing newest posts instead.' : '')
       setLoadError('')
       setLoading(false)
     }, (error) => {
       console.error('Unable to load public posts.', error)
       setLoadError('Posts are unavailable right now. Please try again later.')
       setLoading(false)
+    }, profile?.interests, (error) => {
+      console.error('Unable to rank promoted posts.', error)
+      setRankingWarning('Promoted ranking is unavailable. Showing newest posts instead.')
     })
-  }, [configured])
+  }, [configured, profile?.interests])
 
   async function loadMore() {
     if (!cursor || loadingMore) return
     setLoadingMore(true)
     try {
-      const page = await fetchMorePosts(cursor)
-      setPosts((current) => [...current, ...page.posts.filter((post) => !current.some((item) => item.id === post.id))])
+      const page = await fetchMorePosts(cursor, posts, profile?.interests)
+      setPosts(page.posts)
       setCursor(page.cursor)
       setHasMore(page.hasMore)
+      setRankingWarning(page.rankingError ? 'Promoted ranking is unavailable. Showing newest posts instead.' : '')
     } catch (error) {
       notify(error.message || 'Unable to load older posts.', 'error')
     } finally {
@@ -401,6 +412,7 @@ export default function PostFeed({ configured, user, profile, notify }) {
         <div><p className="eyebrow">COMMUNITY CONVERSATION</p><h2 id="public-posts-title">Public posts <span>{posts.length}</span></h2></div>
         <span className="post-public-note"><Globe2 size={15} /> Everyone can read</span>
       </div>
+      {rankingWarning && <p className="post-ranking-note" role="status">{rankingWarning}</p>}
       {user && (
         <form className="post-composer" onSubmit={submitPost}>
           <div className="post-composer-heading">

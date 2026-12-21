@@ -66,6 +66,9 @@ function makeProfileDocument(user, details = {}) {
     createdAt: details.createdAt || serverTimestamp(),
     updatedAt: serverTimestamp(),
   }
+  for (const field of ['accountStatus', 'accountDecisionReason', 'accountDecisionBy', 'accountDecisionAt']) {
+    if (Object.prototype.hasOwnProperty.call(details, field)) profile[field] = details[field]
+  }
   if (details.termsAcceptedAt) profile.termsAcceptedAt = details.termsAcceptedAt
   return profile
 }
@@ -77,6 +80,7 @@ function recoverProfileFromPublicDocument(user, publicProfile) {
     email: user.email || '',
     fullName: publicProfile.fullName || user.displayName || '',
     role: 'user',
+    accountStatus: 'pending',
     username: publicProfile.username || '',
     bio: publicProfile.bio || '',
     phone: publicProfile.phone || '',
@@ -100,6 +104,9 @@ function recoverProfileFromPublicDocument(user, publicProfile) {
     isPublic: publicProfile.isPublic === true,
     createdAt: publicProfile.createdAt,
     updatedAt: publicProfile.updatedAt,
+    ...(publicProfile.membershipPackageId ? { membershipPackageId: publicProfile.membershipPackageId } : {}),
+    ...(publicProfile.membershipPackageName ? { membershipPackageName: publicProfile.membershipPackageName } : {}),
+    ...(publicProfile.membershipExpiresAt ? { membershipExpiresAt: publicProfile.membershipExpiresAt } : {}),
   }
 }
 
@@ -204,6 +211,7 @@ export function AuthProvider({ children }) {
           fullName,
           username,
           phone: details.phone?.trim() || '',
+          accountStatus: 'pending',
           isPublic: false,
           termsAcceptedAt: serverTimestamp(),
         })
